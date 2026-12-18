@@ -379,18 +379,20 @@ export async function generateGameSprite(input) {
   if (!trimmed) {
     return { status: 'failed', message: 'Enter a sprite or art prompt first.' };
   }
+  const styleHint = String(input.style || '').trim();
+  const promptWithStyle = styleHint ? `${trimmed} (style: ${styleHint})` : trimmed;
   return runScenarioArtifactJob({
     feature: 'AI 2D Sprite Generator',
     slotId: NIMI_SLOTS.sprites,
     spec: {
       type: 'image-generate',
-      prompt: trimmed,
+      prompt: promptWithStyle,
       negativePrompt: '',
       n: 1,
-      size: input.size || '512x512',
+      size: input.size || '1024x1024',
       aspectRatio: '1:1',
-      quality: 'standard',
-      style: input.style || 'game-sprite',
+      quality: '',
+      style: '',
       outputFormat: 'png',
     },
     signal: input.signal,
