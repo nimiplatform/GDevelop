@@ -1,5 +1,6 @@
 // This file customizes webpack configuration for react-app-rewired.
 const ModuleScopePlugin = require('react-dev-utils/ModuleScopePlugin');
+const webpack = require('webpack');
 
 module.exports = {
   webpack: function override(config, env) {
@@ -14,6 +15,14 @@ module.exports = {
       type: 'asset/source',
     });
 
+    // Support extensionless ESM imports in modern packages (@nimiplatform/sdk, @nimiplatform/app-shell).
+    config.module.rules.push({
+      test: /\.m?js$/,
+      resolve: {
+        fullySpecified: false,
+      },
+    });
+
     config.module.rules.push({
       test: /\.worker\.js$/,
       use: {
@@ -24,6 +33,15 @@ module.exports = {
       },
     });
 
+    // Keep core locales in the bundle to fit comfortably inside the Desktop
+    // managed-web 64 MiB unpacked size budget (all 60 upstream locales total ~130 MiB).
+    config.plugins.push(
+      new webpack.ContextReplacementPlugin(
+        /src[\\/]locales$/,
+        /^\.[\\/](en|zh_CN|zh_TW|ja_JP|ko_KR|fr_FR|es_ES|de_DE)[\\/](messages|extension-messages)(\.js)?$/
+      )
+    );
+
     // A lot of packages we use in node_modules trigger source map warnings
     // but it is not a blocking issue, so we ignore them.
     config.ignoreWarnings = [/Failed to parse source map/];
@@ -33,6 +51,17 @@ module.exports = {
     );
 
     return config;
+  },
+
+  devServer: function(configFunction) {
+    return function(proxy, allowedHost) {
+      const config = configFunction(proxy, allowedHost);
+      config.client = {
+        ...(config.client || {}),
+        overlay: false,
+      };
+      return config;
+    };
   },
 
   jest: function(config) {

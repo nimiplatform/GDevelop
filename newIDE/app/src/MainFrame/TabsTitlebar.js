@@ -290,13 +290,15 @@ export default function TabsTitlebar({
         >
           <div className={isGlowing ? classes.askAiGlow : undefined}>
             <TextButton
+              // $FlowFixMe[prop-missing]
+              data-testid="nimi-game-studio-btn"
               icon={
                 <RobotIcon
                   size={16}
                   rotating={isAskAiIconAnimated || isAiWorking}
                 />
               }
-              label={'Ask AI'}
+              label={'AI Game Studio'}
               onClick={onAskAiClicked}
             />
           </div>

@@ -1,0 +1,63 @@
+schema_version: 2
+app_id: io.github.nimiplatform.gdevelop
+profile: standalone
+manifest_role: submitted-input
+carriers:
+  - managed-web
+  - web
+locales:
+  en:
+    display_name: GDevelop
+    summary: Open-source no-code 2D/3D game and interactive story studio with visual scenes, event sheets, AI Game Designer, sprite & SFX generation, and Nimi PC project storage.
+  zh:
+    display_name: GDevelop 游戏引擎
+    summary: 开源无代码 2D/3D 游戏与互动故事创作引擎，支持可视化场景与事件表编排、AI 游戏架构师、精灵与音效生成及 Nimi PC 项目存储。
+surface_tone: auto
+access_mode: guest-preview
+public_slug: gdevelop
+routing_mode: spa
+app_access:
+  - runtime.consume
+ai_slots:
+  - slot_id: designer
+    capability_contract: text.generate
+    label: AI Game Designer & Event Architect
+    description: Streams 2D/3D game design briefs, scene layouts, GDevelop event-sheet blueprints, dialogue trees, and starter GDevelop project definitions.
+    required: true
+  - slot_id: sprites
+    capability_contract: image.generate
+    label: AI 2D Sprite & Concept Artist
+    description: Optional image generation slot for game characters, tilesets, props, and scene backgrounds.
+    required: false
+  - slot_id: sfx
+    capability_contract: audio.sound_effect.generate
+    label: AI Game Sound Designer
+    description: Optional sound-effect generation slot for retro arcade, UI, and ambient game audio cues.
+    required: false
+remote_access:
+  mode: direct
+storage_policy:
+  kind: nimi-mediated-default
+build:
+  output_dir: dist/renderer
+  build_command: pnpm run build
+  test_command: pnpm run test:app
+  targets:
+    desktop-universal:
+      payload_path: dist/renderer
+      runtime_entry: payload/index.html
+      build_command: pnpm run build
+    web:
+      payload_path: dist-web
+      runtime_entry: payload/index.html
+      build_command: pnpm run build:web
+local_development:
+  electron:
+    renderer_origin: http://127.0.0.1:4423
+  web:
+    command: pnpm run dev:web
+    local_port: 4423
+metadata:
+  icon: assets/icon.png
+  homepage_url: https://github.com/nimiplatform/GDevelop
+  support_url: https://github.com/nimiplatform/GDevelop/issues

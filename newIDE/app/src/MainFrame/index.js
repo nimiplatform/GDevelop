@@ -319,6 +319,7 @@ import { useInGameEditorSettings } from '../EmbeddedGame/InGameEditorSettings';
 import { ProjectScopedContainersAccessor } from '../InstructionOrExpression/EventsScope';
 import { useAutomatedRegularInGameEditorRestart } from '../EmbeddedGame/UseAutomatedRegularInGameEditorRestart';
 import isUserTyping from '../KeyboardShortcuts/IsUserTyping';
+import NimiProjectHostContext from '../Nimi/NimiProjectHostContext';
 
 const electron = optionalRequire('electron');
 const ipcRendererForUpdates = electron ? electron.ipcRenderer : null;
@@ -6516,7 +6517,40 @@ const MainFrame = (props: Props): React.MixedElement => {
   const hasEditorsInLeftPane = hasEditorsInPane(state.editorTabs, 'left');
   const hasEditorsInRightPane = hasEditorsInPane(state.editorTabs, 'right');
 
+  const nimiProjectHostValue = React.useMemo(
+    () => ({
+      openGdProject: async (project: gdProject) => {
+        const nextState = await loadFromProject(project, null);
+        openSceneOrProjectManager({
+          currentProject: project,
+          editorTabs: nextState.editorTabs,
+        });
+        setIsProjectClosedSoAvoidReloadingExtensions(false);
+      },
+      openSerializedProjectObject: async (projectObject: Object) => {
+        const serializedElement = gd.Serializer.fromJSObject(projectObject);
+        try {
+          const nextState = await loadFromSerializedProject(
+            serializedElement,
+            null
+          );
+          if (nextState.currentProject) {
+            openSceneOrProjectManager({
+              currentProject: nextState.currentProject,
+              editorTabs: nextState.editorTabs,
+            });
+            setIsProjectClosedSoAvoidReloadingExtensions(false);
+          }
+        } finally {
+          serializedElement.delete();
+        }
+      },
+    }),
+    [loadFromProject, loadFromSerializedProject, openSceneOrProjectManager]
+  );
+
   return (
+    <NimiProjectHostContext.Provider value={nimiProjectHostValue}>
     <PreviewVideoRecordingContext.Provider value={previewVideoRecording}>
       <div
         className={
@@ -7012,6 +7046,7 @@ const MainFrame = (props: Props): React.MixedElement => {
         <CustomDragLayer />
       </div>
     </PreviewVideoRecordingContext.Provider>
+    </NimiProjectHostContext.Provider>
   );
 };
 

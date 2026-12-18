@@ -1,0 +1,565 @@
+import { spawn, spawnSync } from 'node:child_process';
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
+import http from 'node:http';
+import { createRequire } from 'node:module';
+import net from 'node:net';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import {
+  buildDevInjectedHeadHtml,
+  createDevShellAssetMiddleware,
+  DEV_PREVIEW_SANDBOX_PATH,
+  injectHeadTagsIntoHtml,
+  parseAppManifestV2,
+  projectShellBootstrapFromManifest,
+} from '@nimiplatform/app-tools/vite';
+
+const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const ideRoot = path.join(repoRoot, 'newIDE', 'app');
+const ideScriptsDir = path.join(ideRoot, 'scripts');
+const mode = process.argv[2] || 'build';
+const require = createRequire(import.meta.url);
+
+// Non-essential build entries excluded from Nimi packaged renderer bundles
+// so Desktop managed-web stays comfortably under 64 MiB unpacked and 10,000 entries.
+const EXCLUDED_BUILD_PREFIXES = [
+  'CppPlatform',
+  'GDevelop-editor-thumbnail.png',
+  'screenshot-wide-1.png',
+  'screenshot-wide-2.png',
+  'screenshot-wide-3.png',
+  'CNAME',
+  'manifest.json',
+  'service-worker.js',
+  'precache-manifest',
+  'asset-manifest.json',
+];
+
+const KEPT_MONACO_VS_ENTRIES = new Set([
+  'loader.js',
+  'base',
+  'editor',
+  'basic-languages',
+  'language',
+]);
+
+const KEPT_MONACO_BASIC_LANGS = new Set(['javascript', 'typescript']);
+const KEPT_MONACO_LANGS = new Set(['typescript', 'json']);
+
+function runNodeScriptSync(scriptPath, args, cwd, env) {
+  const result = spawnSync(process.execPath, [scriptPath, ...args], {
+    cwd,
+    env,
+    stdio: 'inherit',
+  });
+  if (result.status !== 0) {
+    process.exit(result.status ?? 1);
+  }
+}
+
+function ensureGDevelopResources(env) {
+  const versionMetaPath = path.join(ideRoot, 'src', 'Version', 'VersionMetadata.js');
+  if (!existsSync(versionMetaPath)) {
+    console.log('[nimi-gdevelop] Generating VersionMetadata.js...');
+    runNodeScriptSync(
+      path.join(ideScriptsDir, 'make-version-metadata.js'),
+      [],
+      ideScriptsDir,
+      env,
+    );
+  }
+
+  const darkThemeVarsPath = path.join(
+    ideRoot,
+    'src',
+    'UI',
+    'Theme',
+    'DefaultDarkTheme',
+    'DefaultDarkThemeVariables.css',
+  );
+  if (!existsSync(darkThemeVarsPath)) {
+    console.log('[nimi-gdevelop] Building theme resources...');
+    runNodeScriptSync(
+      path.join(ideScriptsDir, 'build-theme-resources.js'),
+      [],
+      ideRoot,
+      env,
+    );
+  }
+
+  const libGdJsPath = path.join(ideRoot, 'public', 'libGD.js');
+  const libGdWasmPath = path.join(ideRoot, 'public', 'libGD.wasm');
+  if (!existsSync(libGdJsPath) || !existsSync(libGdWasmPath)) {
+    console.log('[nimi-gdevelop] Importing prebuilt libGD.js + libGD.wasm...');
+    runNodeScriptSync(
+      path.join(ideScriptsDir, 'import-libGD.js'),
+      [],
+      ideScriptsDir,
+      env,
+    );
+  }
+
+  const gdjsRuntimeMarker = path.join(
+    ideRoot,
+    'node_modules',
+    'GDJS-for-web-app-only',
+    'Runtime',
+    'Extensions',
+    'Physics2Behavior',
+    'JsExtension.js',
+  );
+  if (!existsSync(gdjsRuntimeMarker)) {
+    console.log('[nimi-gdevelop] Building GDJS runtime extensions into node_modules/GDJS-for-web-app-only...');
+    const gdjsWebOut = path.join(
+      ideRoot,
+      'node_modules',
+      'GDJS-for-web-app-only',
+      'Runtime',
+    );
+    mkdirSync(gdjsWebOut, { recursive: true });
+    runNodeScriptSync(
+      path.join(repoRoot, 'GDJS', 'scripts', 'build.js'),
+      ['--out', gdjsWebOut],
+      path.join(repoRoot, 'GDJS'),
+      env,
+    );
+  }
+
+  const monacoLoaderPath = path.join(
+    ideRoot,
+    'public',
+    'external',
+    'monaco-editor-min',
+    'vs',
+    'loader.js',
+  );
+  if (!existsSync(monacoLoaderPath)) {
+    try {
+      const monacoPkgPath = require.resolve('monaco-editor/package.json', {
+        paths: [ideRoot, repoRoot],
+      });
+      const monacoVsSrc = path.join(path.dirname(monacoPkgPath), 'min', 'vs');
+      const monacoVsDest = path.join(ideRoot, 'public', 'external', 'monaco-editor-min', 'vs');
+      if (existsSync(monacoVsSrc)) {
+        console.log('[nimi-gdevelop] Copying Monaco Editor assets...');
+        copyFilteredDir(monacoVsSrc, monacoVsDest);
+      }
+    } catch (err) {
+      console.warn('[nimi-gdevelop] Skipping Monaco Editor copy:', err.message);
+    }
+  }
+
+  const zipJsMarker = path.join(ideRoot, 'public', 'external', 'zip.js', 'zip.js');
+  if (!existsSync(zipJsMarker)) {
+    console.log('[nimi-gdevelop] Extracting external libs...');
+    runNodeScriptSync(
+      path.join(ideScriptsDir, 'import-zipped-external-libs.js'),
+      [],
+      ideScriptsDir,
+      env,
+    );
+  }
+
+  // Ensure zero stale Service Worker scripts exist in public/.
+  const swPath = path.join(ideRoot, 'public', 'service-worker.js');
+  if (existsSync(swPath)) {
+    rmSync(swPath, { force: true });
+  }
+}
+
+function resolveRewiredScript(scriptName) {
+  const pkgPath = require.resolve('react-app-rewired/package.json', {
+    paths: [ideRoot, repoRoot],
+  });
+  return path.resolve(path.dirname(pkgPath), 'scripts', `${scriptName}.js`);
+}
+
+function shouldIncludeBuildPath(relPosix) {
+  if (relPosix.endsWith('.map') || relPosix.endsWith('.LICENSE.txt')) {
+    return false;
+  }
+  for (const prefix of EXCLUDED_BUILD_PREFIXES) {
+    if (relPosix === prefix || relPosix.startsWith(`${prefix}/`) || relPosix.startsWith(prefix)) {
+      return false;
+    }
+  }
+  // Keep only JS/TS/JSON Monaco grammars + core editor/loader to keep bundle lean.
+  const monacoVsPrefix = 'external/monaco-editor-min/vs/';
+  if (relPosix.startsWith(monacoVsPrefix)) {
+    const rest = relPosix.slice(monacoVsPrefix.length);
+    const parts = rest.split('/');
+    const top = parts[0];
+    if (!KEPT_MONACO_VS_ENTRIES.has(top)) {
+      return false;
+    }
+    if (top === 'basic-languages' && parts.length > 1) {
+      return KEPT_MONACO_BASIC_LANGS.has(parts[1]);
+    }
+    if (top === 'language' && parts.length > 1) {
+      return KEPT_MONACO_LANGS.has(parts[1]);
+    }
+  }
+  return true;
+}
+
+function copyFilteredDir(srcRoot, destRoot) {
+  let fileCount = 0;
+  let totalBytes = 0;
+
+  function walk(curSrc, curDest, relBase) {
+    const entries = readdirSync(curSrc, { withFileTypes: true });
+    for (const entry of entries) {
+      const relPosix = relBase ? `${relBase}/${entry.name}` : entry.name;
+      if (!shouldIncludeBuildPath(relPosix)) {
+        continue;
+      }
+      const srcPath = path.join(curSrc, entry.name);
+      const destPath = path.join(curDest, entry.name);
+      if (entry.isDirectory()) {
+        walk(srcPath, destPath, relPosix);
+      } else if (entry.isFile()) {
+        mkdirSync(path.dirname(destPath), { recursive: true });
+        copyFileSync(srcPath, destPath);
+        fileCount += 1;
+        totalBytes += statSync(destPath).size;
+      }
+    }
+  }
+
+  walk(srcRoot, destRoot, '');
+  return { fileCount, totalBytes };
+}
+
+function findFreePort(host = '127.0.0.1') {
+  return new Promise((resolve, reject) => {
+    const srv = net.createServer();
+    srv.unref();
+    srv.on('error', reject);
+    srv.listen(0, host, () => {
+      const addr = srv.address();
+      const port = typeof addr === 'object' && addr ? addr.port : 0;
+      srv.close(() => resolve(port));
+    });
+  });
+}
+
+function waitForUpstream(port, timeoutMs = 180_000) {
+  const deadline = Date.now() + timeoutMs;
+  return new Promise((resolve, reject) => {
+    const probe = () => {
+      const req = http.get(
+        { hostname: '127.0.0.1', port, path: '/', timeout: 2500 },
+        (res) => {
+          res.resume();
+          if (res.statusCode && res.statusCode < 500) {
+            resolve();
+          } else if (Date.now() < deadline) {
+            setTimeout(probe, 400);
+          } else {
+            reject(
+              new Error(`GDevelop dev server on 127.0.0.1:${port} returned ${res.statusCode}`),
+            );
+          }
+        },
+      );
+      req.on('error', () => {
+        if (Date.now() < deadline) {
+          setTimeout(probe, 400);
+        } else {
+          reject(new Error(`Timed out waiting for GDevelop dev server on 127.0.0.1:${port}`));
+        }
+      });
+      req.on('timeout', () => {
+        req.destroy();
+      });
+    };
+    probe();
+  });
+}
+
+async function runDevProxy(isWebCarrier) {
+  const baseEnv = {
+    ...process.env,
+    BROWSER: 'none',
+    FAST_REFRESH: 'false',
+    ...(isWebCarrier ? { NIMI_APP_CARRIER: 'web' } : {}),
+  };
+  ensureGDevelopResources(baseEnv);
+
+  const manifest = parseAppManifestV2(
+    readFileSync(path.join(repoRoot, 'nimi.app.yaml'), 'utf8'),
+  );
+
+  let localWebServer = null;
+  if (baseEnv.NIMI_WEB_LOCAL_DEV === '1') {
+    const { createNimiLocalWebDevServer } = await import('@nimiplatform/app-tools/web/server');
+    localWebServer = await createNimiLocalWebDevServer({
+      root: repoRoot,
+      publicDir: path.join(ideRoot, 'public'),
+    });
+  }
+
+  const targetPort = localWebServer
+    ? localWebServer.port
+    : Number(
+        baseEnv.NIMI_DEV_PORT ||
+          (isWebCarrier
+            ? manifest.local_development?.web?.local_port
+            : new URL(
+                manifest.local_development?.electron?.renderer_origin ||
+                  'http://127.0.0.1:4423',
+              ).port) ||
+          4423,
+      );
+
+  const upstreamPort = await findFreePort('127.0.0.1');
+  const devCarrier = isWebCarrier || localWebServer ? 'hosted-web' : 'managed-web';
+  const bootstrap = projectShellBootstrapFromManifest(
+    manifest,
+    localWebServer
+      ? {
+          clientId: localWebServer.config.clientId,
+          officialWebBaseUrl: localWebServer.config.officialWebBaseUrl,
+          realmEnvironmentId: localWebServer.config.realmEnvironmentId,
+          realmBaseUrl: localWebServer.config.realmBaseUrl,
+          redirectUri: localWebServer.config.redirectUri,
+          credentialMode: localWebServer.config.credentialMode,
+          localDev: true,
+          carrier: 'hosted-web',
+          shellVersion: 'dev',
+          previewSandboxUrl: DEV_PREVIEW_SANDBOX_PATH,
+        }
+      : {
+          carrier: devCarrier,
+          shellVersion: 'dev',
+          ...(isWebCarrier ? { previewSandboxUrl: DEV_PREVIEW_SANDBOX_PATH } : {}),
+        },
+  );
+  const headHtml = buildDevInjectedHeadHtml(bootstrap, { includeShellModule: true });
+  const devShellMiddleware = localWebServer
+    ? localWebServer.middleware
+    : createDevShellAssetMiddleware(repoRoot, undefined, {
+        crossOriginIsolation: manifest.cross_origin_isolation === true,
+      });
+
+  const startScript = resolveRewiredScript('start');
+  const childEnv = {
+    ...baseEnv,
+    HOST: '127.0.0.1',
+    PORT: String(upstreamPort),
+    WDS_SOCKET_HOST: '127.0.0.1',
+    WDS_SOCKET_PORT: String(targetPort),
+    NODE_OPTIONS: baseEnv.NODE_OPTIONS || '--max-old-space-size=4096',
+  };
+
+  const child = spawn(process.execPath, [startScript], {
+    cwd: ideRoot,
+    env: childEnv,
+    stdio: 'inherit',
+  });
+
+  let server = null;
+  let shuttingDown = false;
+  const shutdown = (code = 0) => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    try {
+      server?.close();
+    } catch {
+      // ignore
+    }
+    try {
+      if (!child.killed) {
+        child.kill('SIGTERM');
+      }
+    } catch {
+      // ignore
+    }
+    process.exit(code);
+  };
+
+  child.on('exit', (code) => {
+    if (!shuttingDown) {
+      shutdown(code ?? 1);
+    }
+  });
+  process.on('SIGINT', () => shutdown(0));
+  process.on('SIGTERM', () => shutdown(0));
+
+  await waitForUpstream(upstreamPort);
+
+  server = http.createServer((req, res) => {
+    devShellMiddleware(req, res, () => {
+      const pathname = (req.url || '/').split('?')[0];
+      if (pathname === '/api' || pathname.startsWith('/api/')) {
+        res.writeHead(404, {
+          'Content-Type': 'application/json; charset=utf-8',
+          'Cache-Control': 'no-store',
+          'X-Content-Type-Options': 'nosniff',
+        });
+        res.end(JSON.stringify({ reasonCode: 'NOT_FOUND', message: 'Not found.' }));
+        return;
+      }
+
+      const headers = {
+        ...req.headers,
+        host: `127.0.0.1:${upstreamPort}`,
+        'accept-encoding': 'identity',
+      };
+      const proxyReq = http.request(
+        {
+          hostname: '127.0.0.1',
+          port: upstreamPort,
+          method: req.method,
+          path: req.url,
+          headers,
+        },
+        (proxyRes) => {
+          const contentType = String(proxyRes.headers['content-type'] || '');
+          const isHtml = contentType.toLowerCase().includes('text/html');
+          if (!isHtml) {
+            res.writeHead(proxyRes.statusCode || 200, proxyRes.headers);
+            proxyRes.pipe(res);
+            return;
+          }
+
+          const chunks = [];
+          proxyRes.on('data', (chunk) => chunks.push(chunk));
+          proxyRes.on('end', () => {
+            const rawHtml = Buffer.concat(chunks).toString('utf8');
+            const injected = injectHeadTagsIntoHtml(rawHtml, headHtml);
+            const outBuf = Buffer.from(injected, 'utf8');
+            const outHeaders = { ...proxyRes.headers };
+            delete outHeaders['content-length'];
+            delete outHeaders['content-encoding'];
+            outHeaders['content-length'] = String(outBuf.byteLength);
+            res.writeHead(proxyRes.statusCode || 200, outHeaders);
+            res.end(outBuf);
+          });
+        },
+      );
+      proxyReq.on('error', (err) => {
+        if (!res.headersSent) {
+          res.writeHead(502, { 'Content-Type': 'text/plain; charset=utf-8' });
+        }
+        res.end(`Upstream GDevelop dev server error: ${err.message}`);
+      });
+      req.pipe(proxyReq);
+    });
+  });
+
+  server.on('upgrade', (req, socket, head) => {
+    const upstreamSocket = net.connect(upstreamPort, '127.0.0.1', () => {
+      const headerLines = [`${req.method} ${req.url} HTTP/${req.httpVersion}`];
+      for (let i = 0; i < req.rawHeaders.length; i += 2) {
+        const key = req.rawHeaders[i];
+        const val = key.toLowerCase() === 'host' ? `127.0.0.1:${upstreamPort}` : req.rawHeaders[i + 1];
+        headerLines.push(`${key}: ${val}`);
+      }
+      upstreamSocket.write(`${headerLines.join('\r\n')}\r\n\r\n`);
+      if (head.length > 0) {
+        upstreamSocket.write(head);
+      }
+      upstreamSocket.pipe(socket);
+      socket.pipe(upstreamSocket);
+    });
+    upstreamSocket.on('error', () => socket.destroy());
+    socket.on('error', () => upstreamSocket.destroy());
+  });
+
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(targetPort, '127.0.0.1', () => resolve());
+  });
+
+  console.log(
+    `[nimi-gdevelop] Ready (${devCarrier}) on http://127.0.0.1:${targetPort} -> react-app-rewired :${upstreamPort}`,
+  );
+}
+
+async function runBuild(target) {
+  const isWeb = target !== 'desktop';
+  const env = {
+    ...process.env,
+    GENERATE_SOURCEMAP: 'false',
+    DISABLE_ESLINT_PLUGIN: 'true',
+    PUBLIC_URL: '.',
+    NODE_OPTIONS: process.env.NODE_OPTIONS || '--max-old-space-size=4096',
+    ...(isWeb ? { NIMI_APP_CARRIER: 'web' } : {}),
+    ...(target === 'web-release' ? { NIMI_WEB_RELEASE: '1' } : {}),
+  };
+  ensureGDevelopResources(env);
+
+  const buildScript = resolveRewiredScript('build');
+  console.log(`[nimi-gdevelop] Building GDevelop IDE (${target})...`);
+  runNodeScriptSync(buildScript, [], ideRoot, env);
+
+  console.log('[nimi-gdevelop] Verifying build output...');
+  runNodeScriptSync(path.join(ideScriptsDir, 'check-build-output.js'), [], ideRoot, env);
+
+  const outDir =
+    target === 'desktop'
+      ? path.join(repoRoot, 'dist', 'renderer')
+      : path.join(repoRoot, 'dist-web');
+  rmSync(outDir, { recursive: true, force: true });
+  mkdirSync(outDir, { recursive: true });
+
+  const { fileCount, totalBytes } = copyFilteredDir(path.join(ideRoot, 'build'), outDir);
+  // Remove intermediate CRA build dir so only canonical dist/renderer & dist-web remain.
+  rmSync(path.join(ideRoot, 'build'), { recursive: true, force: true });
+  const sizeMiB = (totalBytes / (1024 * 1024)).toFixed(2);
+  console.log(
+    `[nimi-gdevelop] Emitted ${outDir}: ${fileCount} files, ${sizeMiB} MiB unpacked.`,
+  );
+
+  if (target === 'web-release') {
+    const { hostedWebViteConfig, packHostedWeb } = await import(
+      '@nimiplatform/app-tools/web/release'
+    );
+    const manifest = parseAppManifestV2(
+      readFileSync(path.join(repoRoot, 'nimi.app.yaml'), 'utf8'),
+    );
+    const releaseConfig = hostedWebViteConfig(manifest, env, 'same-origin-cookie', {
+      root: repoRoot,
+      outDir,
+    });
+    const emitted = [];
+    releaseConfig.plugins[0].generateBundle.call({
+      emitFile(file) {
+        emitted.push(file);
+      },
+    });
+    for (const file of emitted) {
+      const dest = path.join(outDir, file.fileName);
+      mkdirSync(path.dirname(dest), { recursive: true });
+      writeFileSync(dest, file.source);
+    }
+    if (env.NIMI_WEB_ARCHIVE) {
+      await packHostedWeb(outDir, env.NIMI_WEB_ARCHIVE, { root: repoRoot });
+    }
+  }
+}
+
+if (mode === 'dev-renderer') {
+  await runDevProxy(false);
+} else if (mode === 'dev-web') {
+  await runDevProxy(true);
+} else if (mode === 'build') {
+  await runBuild('desktop');
+} else if (mode === 'build-web') {
+  await runBuild('web');
+} else if (mode === 'build-web-release') {
+  await runBuild('web-release');
+} else {
+  console.error(`Unknown nimi-gdevelop mode: ${mode}`);
+  process.exit(1);
+}

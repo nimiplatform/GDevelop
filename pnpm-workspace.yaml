@@ -1,0 +1,28 @@
+packages:
+  - "newIDE/app"
+  - "GDJS"
+linkWorkspacePackages: true
+hoistWorkspacePackages: true
+shamefullyHoist: true
+packageImportMethod: copy
+onlyBuiltDependencies:
+  - "@swc/core"
+  - core-js
+  - core-js-pure
+  - esbuild
+  - flow-bin
+  - protobufjs
+  - "@nimiplatform/app-tools"
+overrides:
+  "@nimiplatform/app-shell": "file:../../../nimi/.local/tarballs/nimiplatform-app-shell-0.26.0.tgz"
+  "@nimiplatform/app-tools": "file:../../../nimi/.local/tarballs/nimiplatform-app-tools-0.17.0.tgz"
+  "@esotericsoftware/spine-pixi-v7>@pixi/assets": "7.4.2"
+  "@esotericsoftware/spine-pixi-v7>@pixi/core": "7.4.2"
+  "@esotericsoftware/spine-pixi-v7>@pixi/display": "7.4.2"
+  "@esotericsoftware/spine-pixi-v7>@pixi/events": "7.4.2"
+  "@esotericsoftware/spine-pixi-v7>@pixi/graphics": "7.4.2"
+  "@esotericsoftware/spine-pixi-v7>@pixi/mesh": "7.4.2"
+  "@esotericsoftware/spine-pixi-v7>@pixi/text": "7.4.2"
+  "react-dnd": "14.0.5"
+  "react-dnd-touch-backend": "14.1.1"
+  "dnd-core": "14.0.1"

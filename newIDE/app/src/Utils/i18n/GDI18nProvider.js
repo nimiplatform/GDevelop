@@ -59,6 +59,28 @@ export default class GDI18nProvider extends React.Component<Props, State> {
       };
       return { ...this.state.catalogs, [language]: catalog };
     } catch (error) {
+      if (language !== 'en') {
+        try {
+          const [editorCatalog, extensionCatalog] = await Promise.all([
+            import(/* webpackMode: "lazy", webpackChunkName: "locales-en-messages" */ '../../locales/en/messages'),
+            import(/* webpackMode: "lazy", webpackChunkName: "extension-locales-en-messages" */ '../../locales/en/extension-messages'),
+          ]);
+          const fallbackCatalog = {
+            languageData: editorCatalog.languageData,
+            messages: {
+              ...extensionCatalog.messages,
+              ...editorCatalog.messages,
+            },
+          };
+          return {
+            ...this.state.catalogs,
+            en: fallbackCatalog,
+            [language]: fallbackCatalog,
+          };
+        } catch (fallbackError) {
+          console.error('Error while loading fallback en language', fallbackError);
+        }
+      }
       console.error('Error while loading language=' + language, error);
       return this.state.catalogs;
     }

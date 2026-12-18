@@ -107,6 +107,7 @@ import { useResponsiveWindowSize } from '../UI/Responsive/ResponsiveWindowMeasur
 import { t } from '@lingui/macro';
 import { extractGDevelopApiErrorStatusAndCode } from '../Utils/GDevelopServices/Errors';
 import { SubscriptionContext } from '../Profile/Subscription/SubscriptionContext';
+import NimiGameStudioPanel from '../Nimi/NimiGameStudioPanel';
 
 const gd: libGDevelop = global.gd;
 
@@ -1950,65 +1951,12 @@ export const AskAiEditor: React.ComponentType<Props> = React.memo<Props>(
 export const renderAskAiEditorContainer = (
   props: RenderEditorContainerPropsWithRef
 ): React.Node => (
-  <I18n>
-    {({ i18n }) => (
-      // $FlowFixMe[incompatible-type]
-      <AskAiEditor
-        ref={props.ref}
-        i18n={i18n}
-        project={props.project}
-        resourceManagementProps={props.resourceManagementProps}
-        fileMetadata={props.fileMetadata}
-        storageProvider={props.storageProvider}
-        setToolbar={props.setToolbar}
-        isActive={props.isActive}
-        paneIdentifier={props.paneIdentifier}
-        onCreateProjectFromExample={props.onCreateProjectFromExample}
-        onCreateEmptyProject={props.onCreateEmptyProject}
-        onOpenLayout={props.onOpenLayout}
-        onOpenExternalLayout={props.onOpenExternalLayout}
-        onSceneEventsModifiedOutsideEditor={
-          props.onSceneEventsModifiedOutsideEditor
-        }
-        onInstancesModifiedOutsideEditor={
-          props.onInstancesModifiedOutsideEditor
-        }
-        onObjectsModifiedOutsideEditor={props.onObjectsModifiedOutsideEditor}
-        onEffectsModifiedOutsideEditor={props.onEffectAdded}
-        onObjectGroupsModifiedOutsideEditor={
-          props.onObjectGroupsModifiedOutsideEditor
-        }
-        onProjectItemRenamedOutsideEditor={
-          props.onProjectItemRenamedOutsideEditor
-        }
-        onWillDeleteScene={props.onWillDeleteScene}
-        onWillDeleteGameplayTest={props.onWillDeleteGameplayTest}
-        onWillDeleteObject={props.onWillDeleteObject}
-        onExtensionsModifiedOutsideEditor={
-          props.onExtensionsModifiedOutsideEditor
-        }
-        onWillDeleteExtensionItem={props.onWillDeleteExtensionItem}
-        onOpenEventsFunctionsExtension={props.onOpenEventsFunctionsExtension}
-        // The variant editor opener also reloads the extensions before opening,
-        // which is what a link to a just-created custom object needs.
-        onOpenCustomObjectEditor={props.onOpenEventBasedObjectVariantEditor}
-        onWillInstallExtension={props.onWillInstallExtension}
-        onExtensionInstalled={props.onExtensionInstalled}
-        onOpenAskAi={props.onOpenAskAi}
-        onCloseAskAi={props.onCloseAskAi}
-        gameEditorMode={props.gameEditorMode}
-        continueProcessingFunctionCallsOnMount={
-          props.extraEditorProps
-            ? props.extraEditorProps.continueProcessingFunctionCallsOnMount
-            : false
-        }
-        onCheckoutVersion={props.onCheckoutVersion}
-        getOrLoadProjectVersion={props.getOrLoadProjectVersion}
-        onSave={props.onSave}
-        onSaveProjectAsWithStorageProvider={
-          props.onSaveProjectAsWithStorageProvider
-        }
-      />
-    )}
-  </I18n>
+  <NimiGameStudioPanel
+    ref={props.ref}
+    project={props.project}
+    setToolbar={props.setToolbar}
+    isActive={props.isActive}
+    paneIdentifier={props.paneIdentifier}
+    onOpenLayout={props.onOpenLayout}
+  />
 );

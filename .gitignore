@@ -36,3 +36,8 @@ Thumbs.db
 .claude
 /GDJS/tests/.benchmark-runtimes
 /GDJS/tests/rendering-snapshots-results
+**/.vite/
+/dist/
+/dist-web/
+/.nimi/local/
+/newIDE/app/public/GDJS/

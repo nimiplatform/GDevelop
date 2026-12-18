@@ -76,47 +76,8 @@ let gdevelopEditorAnalytics: {|
 let gdevelopEditorAnalyticsPromise: Promise<void> | null = null;
 
 const ensureGDevelopEditorAnalyticsReady = async () => {
-  if (gdevelopEditorAnalytics) {
-    // Already loaded.
-    return;
-  }
-
-  if (gdevelopEditorAnalyticsPromise) {
-    // Being loaded.
-    return gdevelopEditorAnalyticsPromise;
-  }
-
-  gdevelopEditorAnalyticsPromise = (async () => {
-    try {
-      // Load the library. If it fails, retry or throw so we can retry later.
-      const module = await retryIfFailed(
-        { times: 2 },
-        async () =>
-          // $FlowFixMe[incompatible-type] - Remote script cannot be found.
-          // $FlowFixMe[cannot-resolve-module]
-          (await import(/* webpackIgnore: true */ 'https://resources.gdevelop.io/a/gea.js'))
-            .default
-      );
-      if (module) {
-        await module.initialize({
-          documentBody: document.body,
-          isNativeMobileApp: isNativeMobileApp(),
-          isElectronApp,
-          isDev,
-          isMobile: isMobile(),
-          ideVersionWithHash: getIDEVersionWithHash(),
-        });
-        gdevelopEditorAnalytics = module;
-      }
-    } catch (error) {
-      console.error('Error while loading GDevelop Editor Analytics:', error);
-    } finally {
-      // If loading fails, retry later.
-      gdevelopEditorAnalyticsPromise = null;
-    }
-  })();
-
-  return gdevelopEditorAnalyticsPromise;
+  // Telemetry disabled in Nimi App build.
+  return;
 };
 
 export const setCurrentlyRunningInAppTutorial = (
@@ -165,51 +126,8 @@ const recordEvent = (
   metadata?: { [string]: any },
   appMetadata: { [string]: any } = getAppMetadata()
 ) => {
-  if (isDev) {
-    // Uncomment to inspect analytics in development.
-    // console.log(`Should have sent analytics event "${name}"`, metadata);
-    return;
-  }
-
-  (() => {
-    if (!posthogLoaded || !userIdentified) {
-      console.info(`App analytics not ready for an event - retrying in 2s.`);
-      setTimeout(() => {
-        console.info(
-          `Retrying to send the app analytics event with name ${name}`
-        );
-        recordEvent(name, metadata, appMetadata);
-      }, 2000);
-
-      return;
-    }
-
-    const userIdAndPropertiesToSend = pendingUserIdAndProperties;
-    pendingUserIdAndProperties = null;
-    const properties: { [string]: any } = { ...metadata, ...appMetadata };
-    if (userIdAndPropertiesToSend) {
-      properties.$set = {
-        ...userIdAndPropertiesToSend.userProperties,
-        ...properties.$set,
-      };
-    }
-    posthog.capture(name, properties);
-    if (userIdAndPropertiesToSend) {
-      saveLastUserIdAndPropertiesSent(
-        userIdAndPropertiesToSend.userIdAndProperties
-      );
-    }
-  })();
-
-  (async () => {
-    await ensureGDevelopEditorAnalyticsReady();
-    if (gdevelopEditorAnalytics) {
-      await gdevelopEditorAnalytics.trackEvent(name, {
-        ...metadata,
-        ...appMetadata,
-      });
-    }
-  })();
+  // Analytics disabled in Nimi App build.
+  return;
 };
 
 /**
@@ -236,38 +154,8 @@ const recordDailyAggregatedEvent = (
  * Used once at the beginning of the app to initialize the analytics.
  */
 export const installAnalyticsEvents = () => {
-  if (isDev) {
-    console.info('Development build - Analytics disabled');
-    return;
-  }
-
-  ensureGDevelopEditorAnalyticsReady().catch(() => {
-    // Will be retried when an event is sent.
-  });
-
-  posthog.init('phc_yjTVz4BMHUOhCLBhVImjk3Jn1AjMCg808bxENY228qu', {
-    api_host: 'https://app.posthog.com',
-    loaded: () => {
-      posthogLoaded = true;
-    },
-    autocapture: false, // we disable autocapture because we want to control which events we send.
-    // The app is opened once per session and `program_opening` is already sent:
-    // page views would be redundant events.
-    capture_pageview: false,
-    capture_pageleave: false,
-    // When nothing is stored by PostHog yet (first launch), use the anonymous UUID
-    // as the PostHog anonymous id: identifying the anonymous user with it then
-    // does not require an `$identify` event.
-    get_device_id: () => getUserUUID(),
-    // Anonymous users have a person profile too (their user properties are sent with
-    // an event rather than with `identify`, which would otherwise be required for this).
-    person_profiles: 'always',
-    session_recording: {
-      // Iframes (in-game editor, gameplay tests) are not recorded: the recording would
-      // keep a reference to every document loaded in them (including game WebAssembly memories).
-      blockSelector: 'iframe',
-    },
-  });
+  // Analytics disabled in Nimi App build.
+  return;
 };
 
 /**
@@ -279,75 +167,8 @@ export const installAnalyticsEvents = () => {
 export const identifyUserForAnalytics = (
   authenticatedUser: AuthenticatedUser
 ) => {
-  if (isDev) {
-    console.info('Development build - Analytics disabled');
-    return;
-  }
-
-  const firebaseUser = authenticatedUser.firebaseUser;
-  const profile = authenticatedUser.profile;
-  const userPreferences = loadPreferencesFromLocalStorage();
-  const appLanguage = userPreferences ? userPreferences.language : undefined;
-  const browserLanguage = getBrowserLanguageOrLocale();
-
-  const userProperties = {
-    providerId: firebaseUser ? firebaseUser.providerId : undefined,
-    email: firebaseUser ? firebaseUser.email : undefined,
-    emailVerified: firebaseUser ? firebaseUser.emailVerified : undefined,
-    // Only keep information useful to generate app usage statistics:
-    uuid: getUserUUID(),
-    version: getIDEVersion(),
-    versionWithHash: getIDEVersionWithHash(),
-    appLanguage,
-    browserLanguage,
-    themeName: userPreferences ? userPreferences.themeName : 'Unknown',
-    ...(isElectronApp ? { usedDesktopApp: true } : { usedWebApp: true }),
-    // Additional profile information:
-    gdevelopUsage: profile ? profile.gdevelopUsage : undefined,
-    teamOrCompanySize: profile ? profile.teamOrCompanySize : undefined,
-    companyName: profile ? profile.companyName : undefined,
-    creationExperience: profile ? profile.creationExperience : undefined,
-    creationGoal: profile ? profile.creationGoal : undefined,
-    hearFrom: profile ? profile.hearFrom : undefined,
-  };
-
-  // If the user is not logged in, identify the user by its anonymous UUID.
-  // If the user is logged in, identify the user by its Firebase ID.
-  const userId = firebaseUser ? firebaseUser.uid : getUserUUID();
-
-  (() => {
-    if (!posthogLoaded) {
-      console.info(`App analytics not ready - retrying in 2s.`);
-      setTimeout(() => {
-        console.info(`Retrying to update the user for app analytics.`);
-        identifyUserForAnalytics(authenticatedUser);
-      }, 2000);
-
-      return;
-    }
-
-    // Identify which user is using the app, so we can build stats on the used version,
-    // languages and usage of GDevelop features. User properties are only sent if they
-    // changed since they were last sent (even in a previous launch of the app), and
-    // with the next event unless the user changed: `identify` sends an `$identify`
-    // or a `$set` event.
-    const userIdAndProperties = JSON.stringify({ userId, userProperties });
-    if (posthog.get_distinct_id() !== userId) {
-      posthog.identify(userId, userProperties);
-      saveLastUserIdAndPropertiesSent(userIdAndProperties);
-      pendingUserIdAndProperties = null;
-    } else if (userIdAndProperties !== loadLastUserIdAndPropertiesSent()) {
-      pendingUserIdAndProperties = { userIdAndProperties, userProperties };
-    }
-    userIdentified = true;
-  })();
-
-  (async () => {
-    await ensureGDevelopEditorAnalyticsReady();
-    if (gdevelopEditorAnalytics) {
-      await gdevelopEditorAnalytics.identify(userId, userProperties);
-    }
-  })();
+  // Analytics disabled in Nimi App build.
+  return;
 };
 
 /**
@@ -359,36 +180,13 @@ export const aliasUserForAnalyticsAfterSignUp = (
   // $FlowFixMe[value-as-type]
   firebaseUser: FirebaseUser
 ) => {
-  if (isDev) {
-    console.info('Development build - Analytics disabled');
-    return;
-  }
-
-  if (!posthogLoaded) {
-    console.info(`App analytics not ready for aliasing - retrying in 2s.`);
-    setTimeout(() => {
-      console.info(`Retrying to alias the user for app analytics.`);
-      aliasUserForAnalyticsAfterSignUp(firebaseUser);
-    }, 2000);
-
-    return;
-  }
-
-  // This indicates to Posthog that the current user Firebase ID is now an alias
-  // of the anonymous UUID that was used before the signup.
-  posthog.alias(firebaseUser.uid, getUserUUID());
+  // Analytics disabled in Nimi App build.
+  return;
 };
 
 export const onUserLogoutForAnalytics = () => {
-  if (isDev) {
-    console.info('Development build - Analytics disabled');
-    return;
-  }
-
-  // Reset the UUID to generate a random new one and be sure
-  // we don't count different users as a single one in our stats.
-  resetUserUUID();
-  posthog.reset();
+  // Analytics disabled in Nimi App build.
+  return;
 };
 
 export const sendProgramOpening = () => {

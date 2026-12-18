@@ -75,3 +75,12 @@ Games exported with GDevelop are based on the GDevelop game engine (see `Core` a
 Help us spread the word about GDevelop by starring the repository on GitHub!
 
 [![Star History Chart](https://api.star-history.com/svg?repos=4ian/gdevelop&type=Date)](https://star-history.com/#4ian/gdevelop&Date)
+
+## Nimi Adaptation Notes
+
+- **Upstream**: [`4ian/GDevelop`](https://github.com/4ian/GDevelop) (MIT core license), adapted from baseline commit `b111db70bebdc9e81ce75ec150318fab5821e854`.
+- **Nimi Carriers**: `managed-web` (Desktop) and `web` (`access_mode: guest-preview`, `app_id: io.github.nimiplatform.gdevelop`).
+- **Key Integration Points**:
+  - Static `<nimi-shell app-id="io.github.nimiplatform.gdevelop">` sibling mount in `newIDE/app/public/index.html`, with upstream Service Worker registration and GDevelop Cloud analytics disabled.
+  - **AI Game Studio** integrated into GDevelop's titlebar AI slot (`designer` `text.generate`, optional `sprites` `image.generate`, optional `sfx` `audio.sound_effect.generate`) with streaming, cancel, starter GDevelop project generation, and on-demand Nimi PC project storage (`gdevelop/v1/projects.json` + binary asset offload for large projects).
+  - Lean Webpack + `scripts/nimi-gdevelop.mjs` dev/build wrapper serving Nimi shell middleware on port `4423` and keeping the `desktop-universal` bundle within Nimi `managed-web` limits.
