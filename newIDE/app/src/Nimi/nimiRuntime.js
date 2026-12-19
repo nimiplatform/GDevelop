@@ -270,7 +270,14 @@ async function runScenarioArtifactJob(input) {
   }
 
   try {
-    const submitRes = await scope.client.ai.scenarioJobs.submit(input.spec, {
+    const spec =
+      typeof input.buildSpec === 'function'
+        ? await input.buildSpec(scope)
+        : input.spec;
+    if (cancelled || (scope.signal && scope.signal.aborted)) {
+      return { status: 'cancelled' };
+    }
+    const submitRes = await scope.client.ai.scenarioJobs.submit(spec, {
       selection: { slotId: input.slotId },
     });
     let job = submitRes && submitRes.job;
@@ -374,6 +381,122 @@ async function runScenarioArtifactJob(input) {
   }
 }
 
+const PIXEL_SIZE_RE = /^(\d+)x(\d+)$/i;
+
+function parsePixelSize(value) {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  const match = PIXEL_SIZE_RE.exec(trimmed);
+  if (!match) return null;
+  const width = Number(match[1]);
+  const height = Number(match[2]);
+  if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) {
+    return null;
+  }
+  return { raw: trimmed, width, height };
+}
+
+function readImageCapabilityProfile(snapshot) {
+  const selections = Array.isArray(snapshot && snapshot.effectiveSelections)
+    ? snapshot.effectiveSelections
+    : [];
+  const selection =
+    selections.find(s => s && s.capabilityContract === 'image.generate') ||
+    selections[0];
+  const resource = selection && selection.resource;
+  const profile =
+    (selection && selection.capabilityProfile) ||
+    (resource && resource.oneofKind === 'local'
+      ? resource.local && resource.local.capabilityProfile
+      : resource && resource.oneofKind === 'cloud'
+        ? resource.cloud &&
+          resource.cloud.target &&
+          resource.cloud.target.capabilityProfile
+        : resource && resource.oneofKind === 'external'
+          ? resource.external &&
+            resource.external.target &&
+            resource.external.target.capabilityProfile
+          : null);
+  return profile && profile.detail && profile.detail.oneofKind === 'image'
+    ? profile.detail.image
+    : null;
+}
+
+function pickClosestPixelSize(pixelSizes, requestedPixel) {
+  const targetRatio = requestedPixel
+    ? requestedPixel.width / requestedPixel.height
+    : 1;
+  const targetArea = requestedPixel
+    ? requestedPixel.width * requestedPixel.height
+    : 1024 * 1024;
+  let best = pixelSizes[0];
+  let bestRatioDiff = Number.POSITIVE_INFINITY;
+  let bestAreaDiff = Number.POSITIVE_INFINITY;
+  for (const candidate of pixelSizes) {
+    if (
+      requestedPixel &&
+      candidate.width === requestedPixel.width &&
+      candidate.height === requestedPixel.height
+    ) {
+      return candidate.raw;
+    }
+    const ratioDiff = Math.abs(
+      Math.log(candidate.width / candidate.height / targetRatio)
+    );
+    const areaDiff = Math.abs(candidate.width * candidate.height - targetArea);
+    if (
+      ratioDiff < bestRatioDiff - 1e-6 ||
+      (Math.abs(ratioDiff - bestRatioDiff) <= 1e-6 && areaDiff < bestAreaDiff)
+    ) {
+      best = candidate;
+      bestRatioDiff = ratioDiff;
+      bestAreaDiff = areaDiff;
+    }
+  }
+  return best ? best.raw : '';
+}
+
+export function resolveSpriteImageGeometry(snapshot, requestedSize) {
+  const reqSize = typeof requestedSize === 'string' ? requestedSize.trim() : '';
+  const reqPixel = parsePixelSize(reqSize);
+  if (!snapshot) {
+    return { size: reqSize, aspectRatio: '' };
+  }
+  const imageCaps = readImageCapabilityProfile(snapshot);
+  const supportedSizes = Array.isArray(imageCaps && imageCaps.supportedSizes)
+    ? imageCaps.supportedSizes
+    : [];
+  const supportedAspectRatios = Array.isArray(
+    imageCaps && imageCaps.supportedAspectRatios
+  )
+    ? imageCaps.supportedAspectRatios
+    : [];
+  const pixelSizes = supportedSizes.map(parsePixelSize).filter(Boolean);
+
+  if (pixelSizes.length > 0) {
+    return {
+      size: pickClosestPixelSize(pixelSizes, reqPixel),
+      aspectRatio: '',
+    };
+  }
+  if (supportedAspectRatios.includes('1:1')) {
+    return {
+      size: reqSize && supportedSizes.includes(reqSize) ? reqSize : '',
+      aspectRatio: '1:1',
+    };
+  }
+  if (supportedAspectRatios.length === 0 && supportedSizes.length === 0) {
+    return {
+      size: reqPixel ? reqPixel.raw : '',
+      aspectRatio: '',
+    };
+  }
+  return {
+    size: reqSize && supportedSizes.includes(reqSize) ? reqSize : '',
+    aspectRatio: '',
+  };
+}
+
 export async function generateGameSprite(input) {
   const trimmed = String(input.prompt || '').trim();
   if (!trimmed) {
@@ -384,16 +507,37 @@ export async function generateGameSprite(input) {
   return runScenarioArtifactJob({
     feature: 'AI 2D Sprite Generator',
     slotId: NIMI_SLOTS.sprites,
-    spec: {
-      type: 'image-generate',
-      prompt: promptWithStyle,
-      negativePrompt: '',
-      n: 1,
-      size: input.size || '1024x1024',
-      aspectRatio: '1:1',
-      quality: '',
-      style: '',
-      outputFormat: 'png',
+    buildSpec: async scope => {
+      let snapshot = null;
+      if (
+        scope &&
+        scope.client &&
+        scope.client.aiConfig &&
+        typeof scope.client.aiConfig.get === 'function'
+      ) {
+        try {
+          snapshot = await scope.client.aiConfig.get({
+            slotId: NIMI_SLOTS.sprites,
+          });
+        } catch {
+          snapshot = null;
+        }
+      }
+      const { size, aspectRatio } = resolveSpriteImageGeometry(
+        snapshot,
+        input.size
+      );
+      return {
+        type: 'image-generate',
+        prompt: promptWithStyle,
+        negativePrompt: '',
+        n: 1,
+        size,
+        aspectRatio,
+        quality: '',
+        style: '',
+        outputFormat: 'png',
+      };
     },
     signal: input.signal,
     requireRuntimeFn: input.requireRuntimeFn,

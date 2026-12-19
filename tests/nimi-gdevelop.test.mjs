@@ -14,6 +14,7 @@ import {
   generateGameSprite,
   getPassiveNimiScope,
   NIMI_SLOTS,
+  resolveSpriteImageGeometry,
   streamGameDesignBlueprint,
   subscribeNimiSessionLifecycle,
 } from '../newIDE/app/src/Nimi/nimiRuntime.js';
@@ -273,6 +274,17 @@ describe('GDevelop AI Game Designer streaming, cancel, error & optional media sl
     });
     expect(spriteRes.status).toBe('completed');
     expect(spriteRes.bytes).toEqual(pngBytes);
+    expect(mockScope.client.ai.scenarioJobs.submit).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({
+        type: 'image-generate',
+        size: '',
+        aspectRatio: '',
+        quality: '',
+        style: '',
+      }),
+      { selection: { slotId: NIMI_SLOTS.sprites } },
+    );
 
     const sfxRes = await generateGameSfx({
       prompt: 'retro coin chime',
@@ -282,6 +294,160 @@ describe('GDevelop AI Game Designer streaming, cancel, error & optional media sl
     expect(sfxRes.status).toBe('completed');
     expect(sfxRes.bytes).toEqual(wavBytes);
     expect(mockScope.client.ai.artifacts.read).toHaveBeenCalledWith('art-sfx');
+  });
+
+  it('resolves sprite size and aspectRatio from aiConfig capabilityProfile for local SD, pixel-size cloud, and Gemini scale-tier models', async () => {
+    const pngBytes = new Uint8Array([137, 80, 78, 71]);
+    const localSdSnapshot = {
+      revision: 'sd-1',
+      effectiveSelections: [
+        {
+          capabilityContract: 'image.generate',
+          resource: {
+            oneofKind: 'local',
+            local: {
+              capabilityProfile: {
+                detail: {
+                  oneofKind: 'image',
+                  image: {
+                    supportedSizes: [],
+                    supportedAspectRatios: [],
+                  },
+                },
+              },
+            },
+          },
+        },
+      ],
+    };
+    const geminiSnapshot = {
+      revision: 'gem-1',
+      effectiveSelections: [
+        {
+          capabilityContract: 'image.generate',
+          resource: {
+            oneofKind: 'cloud',
+            cloud: {
+              target: {
+                capabilityProfile: {
+                  detail: {
+                    oneofKind: 'image',
+                    image: {
+                      supportedSizes: ['1K', '2K', '4K'],
+                      supportedAspectRatios: ['1:1', '16:9', '9:16'],
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      ],
+    };
+    const pixelCloudSnapshot = {
+      revision: 'px-1',
+      effectiveSelections: [
+        {
+          capabilityContract: 'image.generate',
+          capabilityProfile: {
+            detail: {
+              oneofKind: 'image',
+              image: {
+                supportedSizes: ['1024x1024', '1536x1024'],
+                supportedAspectRatios: [],
+              },
+            },
+          },
+        },
+      ],
+    };
+
+    expect(resolveSpriteImageGeometry(null, '512x512')).toEqual({
+      size: '512x512',
+      aspectRatio: '',
+    });
+    expect(resolveSpriteImageGeometry(localSdSnapshot, '512x512')).toEqual({
+      size: '512x512',
+      aspectRatio: '',
+    });
+    expect(resolveSpriteImageGeometry(pixelCloudSnapshot, '512x512')).toEqual({
+      size: '1024x1024',
+      aspectRatio: '',
+    });
+    expect(resolveSpriteImageGeometry(geminiSnapshot, '512x512')).toEqual({
+      size: '',
+      aspectRatio: '1:1',
+    });
+
+    const submit = vi.fn().mockResolvedValue({
+      job: {
+        jobId: 'job-sprite',
+        status: 'completed',
+        artifacts: [
+          {
+            artifactId: 'art-sprite',
+            mimeType: 'image/png',
+            bytes: pngBytes,
+            width: 512,
+            height: 512,
+          },
+        ],
+      },
+    });
+    const aiConfigGet = vi
+      .fn()
+      .mockResolvedValueOnce(localSdSnapshot)
+      .mockResolvedValueOnce(geminiSnapshot);
+    const scope = {
+      signal: new AbortController().signal,
+      client: {
+        aiConfig: { get: aiConfigGet },
+        ai: {
+          scenarioJobs: { submit, cancel: vi.fn() },
+          artifacts: { read: vi.fn() },
+        },
+      },
+    };
+
+    const localRes = await generateGameSprite({
+      prompt: 'clockwork knight',
+      size: '512x512',
+      style: 'pixel-art',
+      requireRuntimeFn: async () => ({ ok: true, scope }),
+    });
+    expect(localRes.status).toBe('completed');
+    expect(aiConfigGet).toHaveBeenNthCalledWith(1, { slotId: NIMI_SLOTS.sprites });
+    expect(submit).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({
+        type: 'image-generate',
+        size: '512x512',
+        aspectRatio: '',
+        quality: '',
+        style: '',
+      }),
+      { selection: { slotId: NIMI_SLOTS.sprites } },
+    );
+
+    const cloudRes = await generateGameSprite({
+      prompt: 'clockwork knight',
+      size: '512x512',
+      style: 'pixel-art',
+      requireRuntimeFn: async () => ({ ok: true, scope }),
+    });
+    expect(cloudRes.status).toBe('completed');
+    expect(aiConfigGet).toHaveBeenNthCalledWith(2, { slotId: NIMI_SLOTS.sprites });
+    expect(submit).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        type: 'image-generate',
+        size: '',
+        aspectRatio: '1:1',
+        quality: '',
+        style: '',
+      }),
+      { selection: { slotId: NIMI_SLOTS.sprites } },
+    );
   });
 });
 
