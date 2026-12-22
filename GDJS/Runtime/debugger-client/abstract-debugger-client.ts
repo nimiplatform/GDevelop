@@ -21,7 +21,12 @@ namespace gdjs {
    */
   const getGameFrameLoadId = (): string | null => {
     try {
-      return new URLSearchParams(window.location.search).get('gameFrameLoadId');
+      const fromSearch = new URLSearchParams(window.location.search).get(
+        'gameFrameLoadId'
+      );
+      if (fromSearch) return fromSearch;
+      const hash = window.location.hash ? window.location.hash.replace(/^#/, '') : '';
+      return hash ? new URLSearchParams(hash).get('gameFrameLoadId') : null;
     } catch (error) {
       return null;
     }

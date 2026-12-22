@@ -6,6 +6,7 @@ import {
   waitForNimiShell,
   requireNimiRuntime,
   isNimiConnectionRequiredResult,
+  isNimiSlotReady,
 } from '@nimiplatform/app-shell';
 import { parseGameBlueprintFromText } from './gameBlueprint';
 
@@ -27,11 +28,135 @@ export function getPassiveNimiScope(getShellFn = getNimiShell) {
   }
 }
 
+export function isNimiSlotConfigured(slotId, getShellFn = getNimiShell) {
+  try {
+    const shell = getShellFn();
+    if (!shell || typeof shell.getSlotState !== 'function') return false;
+    return isNimiSlotReady(shell.getSlotState(slotId));
+  } catch {
+    return false;
+  }
+}
+
+const CLEARING_SCOPE_REASONS = new Set([
+  'signed-out',
+  'revoked',
+  'manual-disconnect',
+  'session-changed',
+]);
+
+// Canonical revocation / pause reason codes from @nimiplatform/app-shell 0.27+.
+const REVOCATION_REASON_CODES = new Set([
+  'RUNTIME_CLIENT_SOURCE_PAUSED',
+  'RUNTIME_CLIENT_NOT_ADMITTED',
+  'SOURCE_NOT_ALLOWED',
+  'RUNTIME_CLIENT_CONTEXT_INVALID',
+  'PRIMARY_RUNTIME_BINDING_CHANGED',
+  'RUNTIME_CLIENT_SOURCE_CHANGED',
+]);
+
+function readNonEmptyViewKey(value) {
+  return typeof value === 'string' && value.length > 0 ? value : null;
+}
+
+function scopesMatch(a, b) {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  const keyA = readNonEmptyViewKey(a.viewKey);
+  const keyB = readNonEmptyViewKey(b.viewKey);
+  return Boolean(keyA && keyB && keyA === keyB);
+}
+
+function isRevocationReasonCode(reasonCode) {
+  return typeof reasonCode === 'string' && REVOCATION_REASON_CODES.has(reasonCode);
+}
+
+function isSnapshotRevoked(snapshot) {
+  if (!snapshot || typeof snapshot !== 'object') return false;
+  if (snapshot.pendingRevocation === true) return true;
+  const reasonCode = snapshot.issue && snapshot.issue.reasonCode;
+  return isRevocationReasonCode(reasonCode);
+}
+
+function isSnapshotExplicitSignedOut(snapshot) {
+  if (!snapshot || typeof snapshot !== 'object') return false;
+  const identityStatus = snapshot.identity && snapshot.identity.status;
+  const runtime = snapshot.runtime;
+  return (
+    identityStatus === 'signed-out' &&
+    Boolean(runtime && runtime.status === 'disconnected' && runtime.reason === 'signed-out')
+  );
+}
+
+function readIdentityStatus(snapshot) {
+  const status = snapshot && snapshot.identity && snapshot.identity.status;
+  return typeof status === 'string' && status ? status : null;
+}
+
+function readSnapshotScope(snapshot) {
+  if (!snapshot || typeof snapshot !== 'object') return null;
+  if (snapshot.runtime && snapshot.runtime.status === 'connected' && snapshot.runtime.scope) {
+    return snapshot.runtime.scope;
+  }
+  if (snapshot.webView && snapshot.webView.scope) {
+    return snapshot.webView.scope;
+  }
+  return null;
+}
+
+function readViewKeyFromSnapshot(snapshot, explicitViewKey, scopeOverride) {
+  const explicit = readNonEmptyViewKey(explicitViewKey);
+  if (explicit) {
+    return explicit;
+  }
+  const scope = scopeOverride !== undefined ? scopeOverride : readSnapshotScope(snapshot);
+  const webView = snapshot && snapshot.webView ? snapshot.webView : null;
+  const webViewKey = readNonEmptyViewKey(webView && webView.viewKey);
+  const webViewScope = webView && webView.scope ? webView.scope : null;
+  // Enforce @nimiplatform/app-shell 0.27+ precedence:
+  // explicitViewKey ?? matchingWebViewViewKey ?? scope?.viewKey ?? null.
+  // Never let a stale retained webView from another account bleed into a new live scope
+  // when both scope and webView.scope exist and differ, and never fall back to identity.viewKey.
+  const matchingWebViewViewKey =
+    webViewKey && !(scope && webViewScope && !scopesMatch(scope, webViewScope))
+      ? webViewKey
+      : null;
+  return matchingWebViewViewKey ?? readNonEmptyViewKey(scope && scope.viewKey) ?? null;
+}
+
+export function readShellViewKey(shell, explicitViewKey, scopeOverride) {
+  const explicit = readNonEmptyViewKey(explicitViewKey);
+  if (explicit) {
+    return explicit;
+  }
+  try {
+    const snapshot = shell && shell.snapshot ? shell.snapshot : null;
+    const scope =
+      scopeOverride !== undefined
+        ? scopeOverride
+        : shell && shell.scope !== undefined
+          ? shell.scope
+          : undefined;
+    return readViewKeyFromSnapshot(snapshot, explicitViewKey, scope);
+  } catch {
+    return null;
+  }
+}
+
 /**
- * Subscribes to shell revocation / explicit disconnect events.
- * IMPORTANT: Transient `nimi:scope-change({ scope: null })` does NOT clear user
- * project/working state; only genuine `nimi:revoked` or manual sign-out
- * (`nimi:disconnected` with `retained === false`) triggers private cache cleanup.
+ * Subscribes to shell revocation, disconnect, scope-change, and state-change
+ * lifecycle events (@nimiplatform/app-shell 0.27+).
+ * IMPORTANT:
+ * - Transient disconnects (`retained: true` or `reason: 'transient-disconnect'`)
+ *   abort in-flight calls but MUST NOT clear private caches or user work.
+ * - Explicit sign-out (`nimi:scope-change` with `reason: 'signed-out', retained: false`,
+ *   or `nimi:state-change`-only explicit sign-out after `manual-disconnect` / `revoked`),
+ *   revocation (`nimi:revoked`, `reason: 'revoked'`, `pendingRevocation: true`, or
+ *   revocation reason codes), manual disconnect (`retained: false`), session change,
+ *   and cross-account `viewKey` switches MUST abort in-flight calls and clear private
+ *   account caches.
+ * - `snapshot.pendingRevocation` and revocation reason codes are evaluated BEFORE
+ *   explicit `signed-out` so a same-tick revocation stays locked (`revoked = true`).
  */
 export function subscribeNimiSessionLifecycle(handlers, options = {}) {
   let cancelled = false;
@@ -41,25 +166,250 @@ export function subscribeNimiSessionLifecycle(handlers, options = {}) {
   const attach = shell => {
     if (!shell || cancelled) return;
 
-    const handleRevoked = () => {
+    const initialSnapshot = shell.snapshot || null;
+    let lastViewKey = readShellViewKey(shell);
+    let revoked = isSnapshotRevoked(initialSnapshot);
+    let lastIdentityStatus = readIdentityStatus(initialSnapshot);
+    let hadSignedInIdentity = lastIdentityStatus === 'signed-in';
+    let reconciledSignedOut = !revoked && isSnapshotExplicitSignedOut(initialSnapshot);
+    let lastManualDisconnectCleared = false;
+
+    const setRevoked = nextRevoked => {
+      const normalized = Boolean(nextRevoked);
+      if (revoked === normalized) return;
+      revoked = normalized;
+      if (handlers.onRevocationChange) {
+        handlers.onRevocationChange(revoked);
+      }
+    };
+
+    if (revoked && handlers.onRevocationChange) {
+      handlers.onRevocationChange(true);
+    }
+
+    const abortInFlight = () => {
       if (handlers.onAbortInFlight) handlers.onAbortInFlight();
+    };
+
+    const clearPrivateCache = () => {
       if (handlers.onClearPrivateCache) handlers.onClearPrivateCache();
     };
 
+    const handleRevoked = () => {
+      lastViewKey = null;
+      lastManualDisconnectCleared = false;
+      reconciledSignedOut = false;
+      const snapStatus = readIdentityStatus(shell.snapshot);
+      if (snapStatus) {
+        lastIdentityStatus = snapStatus;
+      }
+      hadSignedInIdentity = false;
+      setRevoked(true);
+      abortInFlight();
+      clearPrivateCache();
+    };
+
     const handleDisconnected = event => {
-      if (handlers.onAbortInFlight) handlers.onAbortInFlight();
-      const retained = event && event.detail ? event.detail.retained : undefined;
-      if (retained === false && handlers.onClearPrivateCache) {
-        handlers.onClearPrivateCache();
+      abortInFlight();
+      const detail = (event && event.detail) || {};
+      const retained = detail.retained;
+      if (retained === false) {
+        if (detail.manual === true && lastManualDisconnectCleared) {
+          lastManualDisconnectCleared = false;
+          return;
+        }
+        lastManualDisconnectCleared = false;
+        lastViewKey = null;
+        clearPrivateCache();
+      }
+    };
+
+    const handleScopeChange = event => {
+      const detail = (event && event.detail) || {};
+      const nextScope = detail.scope ?? null;
+      const nextViewKey =
+        detail.viewKey === null && nextScope === null
+          ? null
+          : readShellViewKey(shell, detail.viewKey, nextScope);
+      const retained = detail.retained;
+      const reason = detail.reason;
+      lastManualDisconnectCleared = false;
+
+      // Cross-account viewKey switch must clear previous account's private cache.
+      if (lastViewKey && nextViewKey && nextViewKey !== lastViewKey) {
+        lastViewKey = nextViewKey;
+        reconciledSignedOut = false;
+        if (!isSnapshotRevoked(shell.snapshot)) {
+          setRevoked(false);
+        }
+        abortInFlight();
+        clearPrivateCache();
+        return;
+      }
+
+      if (reason === 'revoked') {
+        const alreadyRevoked = revoked;
+        lastViewKey = retained === true ? nextViewKey : null;
+        reconciledSignedOut = false;
+        hadSignedInIdentity = false;
+        setRevoked(true);
+        if (!alreadyRevoked) {
+          abortInFlight();
+          if (retained !== true) {
+            clearPrivateCache();
+          }
+        }
+        return;
+      }
+
+      if (reason === 'signed-out') {
+        abortInFlight();
+        hadSignedInIdentity = false;
+        if (retained !== true) {
+          lastViewKey = nextScope ? nextViewKey : null;
+          if (!isSnapshotRevoked(shell.snapshot)) {
+            setRevoked(false);
+            reconciledSignedOut = true;
+          } else {
+            setRevoked(true);
+            reconciledSignedOut = false;
+          }
+          clearPrivateCache();
+        }
+        return;
+      }
+
+      if (typeof reason === 'string' && CLEARING_SCOPE_REASONS.has(reason)) {
+        abortInFlight();
+        if (retained !== true) {
+          lastViewKey = nextScope ? nextViewKey : null;
+          if (reason === 'manual-disconnect') {
+            lastManualDisconnectCleared = true;
+          }
+          clearPrivateCache();
+        }
+        return;
+      }
+
+      if (reason === 'transient-disconnect' || (nextScope === null && retained === true)) {
+        abortInFlight();
+        if (nextViewKey) {
+          lastViewKey = nextViewKey;
+        }
+        return;
+      }
+
+      if (nextScope === null && retained === false) {
+        lastViewKey = null;
+        abortInFlight();
+        clearPrivateCache();
+        return;
+      }
+
+      if (nextScope !== null) {
+        reconciledSignedOut = false;
+        if (!isSnapshotRevoked(shell.snapshot)) {
+          setRevoked(false);
+        }
+      }
+
+      if (nextViewKey) {
+        lastViewKey = nextViewKey;
+      }
+    };
+
+    const handleStateChange = event => {
+      const detail = (event && event.detail) || {};
+      const snapshot = detail.snapshot || (shell && shell.snapshot) || null;
+      if (!snapshot || typeof snapshot !== 'object') return;
+      lastManualDisconnectCleared = false;
+
+      const previousIdentityStatus = lastIdentityStatus;
+      const identityStatus = readIdentityStatus(snapshot);
+      lastIdentityStatus = identityStatus;
+
+      // 1. Check pendingRevocation and @nimiplatform/app-shell revocation reason codes
+      //    BEFORE explicit signed-out so a same-tick revocation stays locked.
+      if (isSnapshotRevoked(snapshot)) {
+        const alreadyRevoked = revoked;
+        lastViewKey = null;
+        reconciledSignedOut = false;
+        hadSignedInIdentity = false;
+        setRevoked(true);
+        if (!alreadyRevoked) {
+          abortInFlight();
+          clearPrivateCache();
+        }
+        return;
+      }
+
+      // 2. Reconcile explicit signed-out (including state-change-only sign-out after
+      //    manual-disconnect or revocation when nimi:scope-change does not re-fire).
+      if (isSnapshotExplicitSignedOut(snapshot)) {
+        const wasRevoked = revoked;
+        const needsClear =
+          !reconciledSignedOut || wasRevoked || Boolean(lastViewKey) || hadSignedInIdentity;
+        lastViewKey = null;
+        hadSignedInIdentity = false;
+        setRevoked(false);
+        reconciledSignedOut = true;
+        if (needsClear) {
+          abortInFlight();
+          clearPrivateCache();
+        }
+        return;
+      }
+
+      if (identityStatus === 'signed-out') {
+        // Non-explicit signed-out (e.g., unexpected session loss or cross-tab sign-out):
+        // never clear an existing revocation lock; clear private state if a session was active.
+        if (lastViewKey || hadSignedInIdentity) {
+          lastViewKey = null;
+          hadSignedInIdentity = false;
+          abortInFlight();
+          clearPrivateCache();
+        }
+        return;
+      }
+
+      const snapshotScope = readSnapshotScope(snapshot);
+      const snapshotViewKey = readViewKeyFromSnapshot(snapshot, undefined, snapshotScope);
+
+      if (identityStatus === 'signed-in') {
+        const transitionedToSignedIn = previousIdentityStatus !== 'signed-in';
+        hadSignedInIdentity = true;
+        reconciledSignedOut = false;
+        if (
+          (snapshot.runtime && snapshot.runtime.status === 'connected') ||
+          transitionedToSignedIn
+        ) {
+          setRevoked(false);
+        }
+      }
+
+      if (lastViewKey && snapshotViewKey && snapshotViewKey !== lastViewKey) {
+        lastViewKey = snapshotViewKey;
+        reconciledSignedOut = false;
+        abortInFlight();
+        clearPrivateCache();
+        return;
+      }
+
+      if (snapshotViewKey) {
+        lastViewKey = snapshotViewKey;
       }
     };
 
     shell.addEventListener('nimi:revoked', handleRevoked);
     shell.addEventListener('nimi:disconnected', handleDisconnected);
+    shell.addEventListener('nimi:scope-change', handleScopeChange);
+    shell.addEventListener('nimi:state-change', handleStateChange);
 
     cleanup = () => {
       shell.removeEventListener('nimi:revoked', handleRevoked);
       shell.removeEventListener('nimi:disconnected', handleDisconnected);
+      shell.removeEventListener('nimi:scope-change', handleScopeChange);
+      shell.removeEventListener('nimi:state-change', handleStateChange);
     };
   };
 

@@ -42,6 +42,19 @@ const EXCLUDED_BUILD_PREFIXES = [
   'service-worker.js',
   'precache-manifest',
   'asset-manifest.json',
+  'external/__MACOSX',
+  'external/zip.js/WebContent/tests',
+  'external/jfxr/jfxr-electron-index.html',
+  'external/piskel/piskel-electron-index.html',
+  'external/yarn/yarn-electron-index.html',
+];
+
+const EXCLUDED_GDJS_PREFIXES = [
+  'types',
+  'Cordova',
+  'Electron',
+  'FacebookInstantGames',
+  'Cocos2d',
 ];
 
 const KEPT_MONACO_VS_ENTRIES = new Set([
@@ -117,7 +130,27 @@ function ensureGDevelopResources(env) {
     'Physics2Behavior',
     'JsExtension.js',
   );
-  if (!existsSync(gdjsRuntimeMarker)) {
+  const debuggerSrcPath = path.join(
+    repoRoot,
+    'GDJS',
+    'Runtime',
+    'debugger-client',
+    'abstract-debugger-client.ts',
+  );
+  const debuggerBuiltPath = path.join(
+    ideRoot,
+    'node_modules',
+    'GDJS-for-web-app-only',
+    'Runtime',
+    'debugger-client',
+    'abstract-debugger-client.js',
+  );
+  const gdjsNeedsRebuild =
+    !existsSync(gdjsRuntimeMarker) ||
+    !existsSync(debuggerBuiltPath) ||
+    (existsSync(debuggerSrcPath) &&
+      statSync(debuggerSrcPath).mtimeMs > statSync(debuggerBuiltPath).mtimeMs);
+  if (gdjsNeedsRebuild) {
     console.log('[nimi-gdevelop] Building GDJS runtime extensions into node_modules/GDJS-for-web-app-only...');
     const gdjsWebOut = path.join(
       ideRoot,
@@ -211,7 +244,32 @@ function shouldIncludeBuildPath(relPosix) {
   return true;
 }
 
-function copyFilteredDir(srcRoot, destRoot) {
+function shouldIncludeGdjsRuntimePath(relPosix) {
+  if (
+    relPosix.endsWith('.map') ||
+    relPosix.endsWith('.d.ts') ||
+    relPosix.endsWith('.LICENSE.txt') ||
+    relPosix.endsWith('/JsExtension.js') ||
+    relPosix === 'JsExtension.js' ||
+    relPosix.endsWith('.spec.js') ||
+    relPosix.endsWith('.test.js') ||
+    relPosix.endsWith('/README.md') ||
+    relPosix === 'README.md'
+  ) {
+    return false;
+  }
+  for (const prefix of EXCLUDED_GDJS_PREFIXES) {
+    if (relPosix === prefix || relPosix.startsWith(`${prefix}/`)) {
+      return false;
+    }
+  }
+  if (/(?:^|\/)(?:tests|example)(?:\/|$)/.test(relPosix)) {
+    return false;
+  }
+  return true;
+}
+
+function copyFilteredDir(srcRoot, destRoot, predicate = shouldIncludeBuildPath) {
   let fileCount = 0;
   let totalBytes = 0;
 
@@ -219,7 +277,7 @@ function copyFilteredDir(srcRoot, destRoot) {
     const entries = readdirSync(curSrc, { withFileTypes: true });
     for (const entry of entries) {
       const relPosix = relBase ? `${relBase}/${entry.name}` : entry.name;
-      if (!shouldIncludeBuildPath(relPosix)) {
+      if (!predicate(relPosix)) {
         continue;
       }
       const srcPath = path.join(curSrc, entry.name);
@@ -237,6 +295,32 @@ function copyFilteredDir(srcRoot, destRoot) {
 
   walk(srcRoot, destRoot, '');
   return { fileCount, totalBytes };
+}
+
+function mimeTypeForStaticFile(filePath) {
+  const ext = path.extname(filePath).toLowerCase();
+  switch (ext) {
+    case '.html':
+      return 'text/html; charset=utf-8';
+    case '.js':
+    case '.mjs':
+      return 'text/javascript; charset=utf-8';
+    case '.css':
+      return 'text/css; charset=utf-8';
+    case '.json':
+      return 'application/json; charset=utf-8';
+    case '.wasm':
+      return 'application/wasm';
+    case '.png':
+      return 'image/png';
+    case '.jpg':
+    case '.jpeg':
+      return 'image/jpeg';
+    case '.svg':
+      return 'image/svg+xml';
+    default:
+      return 'application/octet-stream';
+  }
 }
 
 function findFreePort(host = '127.0.0.1') {
@@ -397,9 +481,37 @@ async function runDevProxy(isWebCarrier) {
 
   await waitForUpstream(upstreamPort);
 
+  const gdjsRuntimeRoot = path.join(
+    ideRoot,
+    'node_modules',
+    'GDJS-for-web-app-only',
+    'Runtime',
+  );
+
   server = http.createServer((req, res) => {
     devShellMiddleware(req, res, () => {
       const pathname = (req.url || '/').split('?')[0];
+      if (pathname.startsWith('/GDJS/Runtime/')) {
+        const rel = decodeURIComponent(pathname.slice('/GDJS/Runtime/'.length));
+        const candidate = path.resolve(gdjsRuntimeRoot, rel);
+        if (
+          candidate.startsWith(gdjsRuntimeRoot + path.sep) &&
+          existsSync(candidate) &&
+          statSync(candidate).isFile()
+        ) {
+          const buf = readFileSync(candidate);
+          res.writeHead(200, {
+            'Content-Type': mimeTypeForStaticFile(candidate),
+            'Content-Length': String(buf.byteLength),
+            'Cache-Control': 'no-store',
+          });
+          res.end(buf);
+          return;
+        }
+        res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+        res.end('GDJS Runtime asset not found.');
+        return;
+      }
       if (pathname === '/api' || pathname.startsWith('/api/')) {
         res.writeHead(404, {
           'Content-Type': 'application/json; charset=utf-8',
@@ -513,12 +625,25 @@ async function runBuild(target) {
   rmSync(outDir, { recursive: true, force: true });
   mkdirSync(outDir, { recursive: true });
 
-  const { fileCount, totalBytes } = copyFilteredDir(path.join(ideRoot, 'build'), outDir);
+  const ideCopy = copyFilteredDir(path.join(ideRoot, 'build'), outDir);
+  const gdjsRuntimeSrc = path.join(
+    ideRoot,
+    'node_modules',
+    'GDJS-for-web-app-only',
+    'Runtime',
+  );
+  const gdjsCopy = copyFilteredDir(
+    gdjsRuntimeSrc,
+    path.join(outDir, 'GDJS', 'Runtime'),
+    shouldIncludeGdjsRuntimePath,
+  );
+  const fileCount = ideCopy.fileCount + gdjsCopy.fileCount;
+  const totalBytes = ideCopy.totalBytes + gdjsCopy.totalBytes;
   // Remove intermediate CRA build dir so only canonical dist/renderer & dist-web remain.
   rmSync(path.join(ideRoot, 'build'), { recursive: true, force: true });
   const sizeMiB = (totalBytes / (1024 * 1024)).toFixed(2);
   console.log(
-    `[nimi-gdevelop] Emitted ${outDir}: ${fileCount} files, ${sizeMiB} MiB unpacked.`,
+    `[nimi-gdevelop] Emitted ${outDir}: ${fileCount} files (${gdjsCopy.fileCount} GDJS Runtime), ${sizeMiB} MiB unpacked.`,
   );
 
   if (target === 'web-release') {

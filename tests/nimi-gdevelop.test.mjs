@@ -13,11 +13,18 @@ import {
   generateGameSfx,
   generateGameSprite,
   getPassiveNimiScope,
+  isNimiSlotConfigured,
   NIMI_SLOTS,
+  readShellViewKey,
   resolveSpriteImageGeometry,
   streamGameDesignBlueprint,
   subscribeNimiSessionLifecycle,
 } from '../newIDE/app/src/Nimi/nimiRuntime.js';
+import BrowserBlobFileSystem from '../newIDE/app/src/ExportAndShare/BrowserExporters/NimiBlobPreviewLauncher/BrowserBlobFileSystem.js';
+import {
+  clearNimiGeneratedExtensionCode,
+  makeNimiBlobEventsFunctionCodeWriter,
+} from '../newIDE/app/src/EventsFunctionsExtensionsLoader/CodeWriters/NimiBlobEventsFunctionCodeWriter.js';
 import {
   INLINE_PROJECT_MAX_BYTES,
   isNotFoundError,
@@ -37,6 +44,18 @@ describe('GDevelop Nimi passive startup & shell contract', () => {
   it('keeps passive startup silent without forcing runtime connection', () => {
     const scope = getPassiveNimiScope(() => ({ scope: null }));
     expect(scope).toBeNull();
+  });
+
+  it('uses @nimiplatform/app-shell isNimiSlotReady to inspect slot readiness passively', () => {
+    const mockShell = {
+      getSlotState: slotId =>
+        slotId === NIMI_SLOTS.designer
+          ? { slotId, ready: true, posture: 'cloud-configured' }
+          : { slotId, ready: false, posture: 'not-configured' },
+    };
+    expect(isNimiSlotConfigured(NIMI_SLOTS.designer, () => mockShell)).toBe(true);
+    expect(isNimiSlotConfigured(NIMI_SLOTS.sprites, () => mockShell)).toBe(false);
+    expect(isNimiSlotConfigured(NIMI_SLOTS.designer, () => null)).toBe(false);
   });
 
   it('disables Service Worker registration completely', () => {
@@ -681,5 +700,672 @@ describe('Nimi PC storage contract (not-found, JSON normalization, asset offload
     expect(onAbortInFlight).toHaveBeenCalledTimes(3);
 
     unsub();
+  });
+
+  it('handles @nimiplatform/app-shell 0.27 scope-change signed-out, transient-disconnect, and cross-account viewKey cleanup', () => {
+    const target = new EventTarget();
+    const onAbortInFlight = vi.fn();
+    const onClearPrivateCache = vi.fn();
+
+    const unsub = subscribeNimiSessionLifecycle(
+      { onAbortInFlight, onClearPrivateCache },
+      { getShellFn: () => target, skipWait: true },
+    );
+
+    // Initial connect (null -> vk-account-a) must NOT clear private state.
+    target.dispatchEvent(
+      new CustomEvent('nimi:scope-change', {
+        detail: {
+          scope: { viewKey: 'vk-account-a' },
+          viewKey: 'vk-account-a',
+          retained: false,
+          reason: 'connected',
+        },
+      }),
+    );
+    expect(onAbortInFlight).not.toHaveBeenCalled();
+    expect(onClearPrivateCache).not.toHaveBeenCalled();
+
+    // Transient outage with retained=true aborts in-flight calls but preserves cached state.
+    target.dispatchEvent(
+      new CustomEvent('nimi:scope-change', {
+        detail: {
+          scope: null,
+          viewKey: 'vk-account-a',
+          retained: true,
+          reason: 'transient-disconnect',
+        },
+      }),
+    );
+    expect(onAbortInFlight).toHaveBeenCalledTimes(1);
+    expect(onClearPrivateCache).not.toHaveBeenCalled();
+
+    // Reconnect under a DIFFERENT account viewKey clears Account A private state.
+    target.dispatchEvent(
+      new CustomEvent('nimi:scope-change', {
+        detail: {
+          scope: { viewKey: 'vk-account-b' },
+          viewKey: 'vk-account-b',
+          retained: false,
+          reason: 'connected',
+        },
+      }),
+    );
+    expect(onAbortInFlight).toHaveBeenCalledTimes(2);
+    expect(onClearPrivateCache).toHaveBeenCalledTimes(1);
+
+    // Explicit sign-out dispatches nimi:scope-change(reason='signed-out', retained=false)
+    // without nimi:disconnected; private state MUST still be cleared.
+    target.dispatchEvent(
+      new CustomEvent('nimi:scope-change', {
+        detail: {
+          scope: null,
+          viewKey: null,
+          retained: false,
+          reason: 'signed-out',
+        },
+      }),
+    );
+    expect(onAbortInFlight).toHaveBeenCalledTimes(3);
+    expect(onClearPrivateCache).toHaveBeenCalledTimes(2);
+
+    // Session-changed / manual-disconnect scope-change also clears private cache.
+    target.dispatchEvent(
+      new CustomEvent('nimi:scope-change', {
+        detail: {
+          scope: null,
+          viewKey: null,
+          retained: false,
+          reason: 'session-changed',
+        },
+      }),
+    );
+    expect(onClearPrivateCache).toHaveBeenCalledTimes(3);
+
+    unsub();
+  });
+
+  it('enforces @nimiplatform/app-shell 0.27 viewKey precedence without leaking stale webView or identity keys', () => {
+    const scope1 = { viewKey: 'connection-1' };
+    const scope2 = { viewKey: 'connection-2' };
+
+    const hostedWebShell = {
+      scope: scope1,
+      snapshot: {
+        identity: { status: 'signed-in', viewKey: 'identity-1' },
+        runtime: { status: 'connected', scope: scope1 },
+        webView: { viewKey: 'web-1-1', scope: scope1 },
+        busy: 'none',
+        issue: null,
+        pendingRevocation: false,
+      },
+    };
+
+    // Prefers explicitViewKey, then matching snapshot.webView.viewKey over scope.viewKey.
+    expect(readShellViewKey(hostedWebShell, 'web-explicit', scope1)).toBe('web-explicit');
+    expect(readShellViewKey(hostedWebShell)).toBe('web-1-1');
+    expect(readShellViewKey(hostedWebShell, undefined, scope1)).toBe('web-1-1');
+
+    // Stale retained webView from another account/scope MUST NOT bleed into a new live scope.
+    expect(readShellViewKey(hostedWebShell, undefined, scope2)).toBe('connection-2');
+
+    // Desktop host (webView === null) falls back to scope.viewKey and NEVER identity.viewKey.
+    const desktopConnectedShell = {
+      scope: scope1,
+      snapshot: {
+        identity: { status: 'signed-in', viewKey: 'identity-1' },
+        runtime: { status: 'connected', scope: scope1 },
+        webView: null,
+        busy: 'none',
+        issue: null,
+        pendingRevocation: false,
+      },
+    };
+    expect(readShellViewKey(desktopConnectedShell)).toBe('connection-1');
+
+    const desktopDisconnectedShell = {
+      scope: null,
+      snapshot: {
+        identity: { status: 'signed-in', viewKey: 'identity-1' },
+        runtime: { status: 'disconnected' },
+        webView: null,
+        busy: 'none',
+        issue: null,
+        pendingRevocation: false,
+      },
+    };
+    expect(readShellViewKey(desktopDisconnectedShell)).toBeNull();
+  });
+
+  it('preserves private cache across lazy Hosted Web attach, retained transient-disconnect, and same-view reconnect, and clears on cross-account switch', () => {
+    const scope1 = { viewKey: 'connection-1' };
+    const target = new EventTarget();
+    target.scope = scope1;
+    target.snapshot = {
+      identity: { status: 'signed-in', viewKey: 'identity-1' },
+      runtime: { status: 'connected', scope: scope1 },
+      webView: { viewKey: 'web-1-1', scope: scope1 },
+      busy: 'none',
+      issue: null,
+      pendingRevocation: false,
+    };
+
+    const onAbortInFlight = vi.fn();
+    const onClearPrivateCache = vi.fn();
+
+    // (a) Lazy attachment to an already-connected Hosted Web shell (connection-1 + web-1-1).
+    const unsub = subscribeNimiSessionLifecycle(
+      { onAbortInFlight, onClearPrivateCache },
+      { getShellFn: () => target, skipWait: true },
+    );
+
+    // Retained transient-disconnect (web-1-1) aborts in-flight calls with ZERO false clears.
+    target.scope = null;
+    target.snapshot = {
+      identity: { status: 'signed-in', viewKey: 'identity-1' },
+      runtime: { status: 'recovering' },
+      webView: { viewKey: 'web-1-1', scope: null },
+      busy: 'none',
+      issue: null,
+      pendingRevocation: false,
+    };
+    target.dispatchEvent(
+      new CustomEvent('nimi:disconnected', { detail: { manual: false, retained: true } }),
+    );
+    target.dispatchEvent(
+      new CustomEvent('nimi:scope-change', {
+        detail: {
+          scope: null,
+          viewKey: 'web-1-1',
+          retained: true,
+          reason: 'transient-disconnect',
+        },
+      }),
+    );
+    target.dispatchEvent(
+      new CustomEvent('nimi:state-change', { detail: { snapshot: target.snapshot } }),
+    );
+    expect(onAbortInFlight).toHaveBeenCalledTimes(2);
+    expect(onClearPrivateCache).not.toHaveBeenCalled();
+
+    // Same-view reconnect with a new connection scope (connection-2) under web-1-1:
+    // ZERO false clearPrivateCache(), even if detail.viewKey is omitted and resolved via snapshot.webView.
+    const scope2 = { viewKey: 'connection-2' };
+    target.scope = scope2;
+    target.snapshot = {
+      identity: { status: 'signed-in', viewKey: 'identity-1' },
+      runtime: { status: 'connected', scope: scope2 },
+      webView: { viewKey: 'web-1-1', scope: scope2 },
+      busy: 'none',
+      issue: null,
+      pendingRevocation: false,
+    };
+    target.dispatchEvent(
+      new CustomEvent('nimi:scope-change', {
+        detail: {
+          scope: scope2,
+          retained: true,
+          reason: 'connected',
+        },
+      }),
+    );
+    target.dispatchEvent(
+      new CustomEvent('nimi:state-change', { detail: { snapshot: target.snapshot } }),
+    );
+    expect(onClearPrivateCache).not.toHaveBeenCalled();
+
+    // (b) Cross-account switch (web-1-1 -> web-2-1) MUST clear private cache once.
+    const scope3 = { viewKey: 'connection-3' };
+    target.scope = scope3;
+    target.snapshot = {
+      identity: { status: 'signed-in', viewKey: 'identity-2' },
+      runtime: { status: 'connected', scope: scope3 },
+      webView: { viewKey: 'web-2-1', scope: scope3 },
+      busy: 'none',
+      issue: null,
+      pendingRevocation: false,
+    };
+    target.dispatchEvent(
+      new CustomEvent('nimi:scope-change', {
+        detail: {
+          scope: scope3,
+          viewKey: 'web-2-1',
+          retained: false,
+          reason: 'connected',
+        },
+      }),
+    );
+    target.dispatchEvent(
+      new CustomEvent('nimi:state-change', { detail: { snapshot: target.snapshot } }),
+    );
+    expect(onAbortInFlight).toHaveBeenCalledTimes(3);
+    expect(onClearPrivateCache).toHaveBeenCalledTimes(1);
+
+    unsub();
+  });
+
+  it('keeps Desktop (webView: null) connect and same-tick nimi:state-change consistent without spurious clears', () => {
+    const target = new EventTarget();
+    target.scope = null;
+    target.snapshot = {
+      identity: { status: 'checking' },
+      runtime: { status: 'disconnected' },
+      webView: null,
+      busy: 'none',
+      issue: null,
+      pendingRevocation: false,
+    };
+
+    const onAbortInFlight = vi.fn();
+    const onClearPrivateCache = vi.fn();
+
+    const unsub = subscribeNimiSessionLifecycle(
+      { onAbortInFlight, onClearPrivateCache },
+      { getShellFn: () => target, skipWait: true },
+    );
+
+    // Pre-connect identity state-change (identity-1, webView: null) must not seed lastViewKey with identity-1.
+    target.snapshot = {
+      identity: { status: 'signed-in', viewKey: 'identity-1' },
+      runtime: { status: 'connecting' },
+      webView: null,
+      busy: 'none',
+      issue: null,
+      pendingRevocation: false,
+    };
+    target.dispatchEvent(
+      new CustomEvent('nimi:state-change', { detail: { snapshot: target.snapshot } }),
+    );
+    expect(onClearPrivateCache).not.toHaveBeenCalled();
+
+    // (c) Desktop connect (connection-1, webView: null) + same-tick nimi:state-change (identity-1).
+    const scope1 = { viewKey: 'connection-1' };
+    target.scope = scope1;
+    target.snapshot = {
+      identity: { status: 'signed-in', viewKey: 'identity-1' },
+      runtime: { status: 'connected', scope: scope1 },
+      webView: null,
+      busy: 'none',
+      issue: null,
+      pendingRevocation: false,
+    };
+    target.dispatchEvent(
+      new CustomEvent('nimi:scope-change', {
+        detail: {
+          scope: scope1,
+          viewKey: 'connection-1',
+          retained: false,
+          reason: 'connected',
+        },
+      }),
+    );
+    target.dispatchEvent(
+      new CustomEvent('nimi:state-change', { detail: { snapshot: target.snapshot } }),
+    );
+    expect(onAbortInFlight).not.toHaveBeenCalled();
+    expect(onClearPrivateCache).not.toHaveBeenCalled();
+
+    unsub();
+  });
+
+  it('reconciles nimi:state-change-only explicit signed-out after manual-disconnect and revocation while keeping pendingRevocation locked', () => {
+    // (d1) manual-disconnect -> nimi:state-change-only explicit signed-out
+    const manualTarget = new EventTarget();
+    const scope1 = { viewKey: 'connection-1' };
+    manualTarget.scope = scope1;
+    manualTarget.snapshot = {
+      identity: { status: 'signed-in', viewKey: 'identity-1' },
+      runtime: { status: 'connected', scope: scope1 },
+      webView: { viewKey: 'web-1-1', scope: scope1 },
+      busy: 'none',
+      issue: null,
+      pendingRevocation: false,
+    };
+
+    const manualAbort = vi.fn();
+    const manualClear = vi.fn();
+    const manualRevocation = vi.fn();
+
+    const unsubManual = subscribeNimiSessionLifecycle(
+      {
+        onAbortInFlight: manualAbort,
+        onClearPrivateCache: manualClear,
+        onRevocationChange: manualRevocation,
+      },
+      { getShellFn: () => manualTarget, skipWait: true },
+    );
+
+    // Manual disconnect drops scope & webView while identity remains signed-in.
+    manualTarget.scope = null;
+    manualTarget.snapshot = {
+      identity: { status: 'signed-in', viewKey: 'identity-1' },
+      runtime: { status: 'disconnected', reason: 'manual-disconnect' },
+      webView: null,
+      busy: 'none',
+      issue: null,
+      pendingRevocation: false,
+    };
+    manualTarget.dispatchEvent(
+      new CustomEvent('nimi:scope-change', {
+        detail: {
+          scope: null,
+          viewKey: null,
+          retained: false,
+          reason: 'manual-disconnect',
+        },
+      }),
+    );
+    manualTarget.dispatchEvent(
+      new CustomEvent('nimi:disconnected', { detail: { manual: true, retained: false } }),
+    );
+    manualTarget.dispatchEvent(
+      new CustomEvent('nimi:state-change', { detail: { snapshot: manualTarget.snapshot } }),
+    );
+    expect(manualClear).toHaveBeenCalledTimes(1);
+    expect(manualRevocation).not.toHaveBeenCalled();
+
+    // Explicit sign-out fires ONLY nimi:state-change (scope/viewKey are already null).
+    manualTarget.snapshot = {
+      identity: { status: 'signed-out' },
+      runtime: { status: 'disconnected', reason: 'signed-out' },
+      webView: null,
+      busy: 'sign-out',
+      issue: null,
+      pendingRevocation: false,
+    };
+    manualTarget.dispatchEvent(
+      new CustomEvent('nimi:state-change', { detail: { snapshot: manualTarget.snapshot } }),
+    );
+    expect(manualClear).toHaveBeenCalledTimes(2);
+
+    // Subsequent busy='none' state-change tick does not double-clear.
+    manualTarget.snapshot = {
+      ...manualTarget.snapshot,
+      busy: 'none',
+    };
+    manualTarget.dispatchEvent(
+      new CustomEvent('nimi:state-change', { detail: { snapshot: manualTarget.snapshot } }),
+    );
+    expect(manualClear).toHaveBeenCalledTimes(2);
+    unsubManual();
+
+    // (d2) revoked -> pendingRevocation: true / revocation reasonCode staying locked -> clean explicit signed-out
+    const revokedTarget = new EventTarget();
+    revokedTarget.scope = scope1;
+    revokedTarget.snapshot = {
+      identity: { status: 'signed-in', viewKey: 'identity-1' },
+      runtime: { status: 'connected', scope: scope1 },
+      webView: { viewKey: 'web-1-1', scope: scope1 },
+      busy: 'none',
+      issue: null,
+      pendingRevocation: false,
+    };
+
+    const revokedAbort = vi.fn();
+    const revokedClear = vi.fn();
+    const revocationStates = [];
+
+    const unsubRevoked = subscribeNimiSessionLifecycle(
+      {
+        onAbortInFlight: revokedAbort,
+        onClearPrivateCache: revokedClear,
+        onRevocationChange: isRevoked => revocationStates.push(isRevoked),
+      },
+      { getShellFn: () => revokedTarget, skipWait: true },
+    );
+
+    // Revocation event + same-tick scope-change(revoked) + state-change(revocation reasonCode).
+    revokedTarget.scope = null;
+    revokedTarget.snapshot = {
+      identity: { status: 'signed-in', viewKey: 'identity-1' },
+      runtime: { status: 'unavailable' },
+      webView: null,
+      busy: 'none',
+      issue: {
+        area: 'runtime',
+        reasonCode: 'RUNTIME_CLIENT_SOURCE_PAUSED',
+        message: 'App access paused',
+      },
+      pendingRevocation: false,
+    };
+    revokedTarget.dispatchEvent(
+      new CustomEvent('nimi:revoked', {
+        detail: { reasonCode: 'RUNTIME_CLIENT_SOURCE_PAUSED' },
+      }),
+    );
+    revokedTarget.dispatchEvent(
+      new CustomEvent('nimi:scope-change', {
+        detail: { scope: null, viewKey: null, retained: false, reason: 'revoked' },
+      }),
+    );
+    revokedTarget.dispatchEvent(
+      new CustomEvent('nimi:state-change', { detail: { snapshot: revokedTarget.snapshot } }),
+    );
+    expect(revocationStates).toEqual([true]);
+    expect(revokedClear).toHaveBeenCalledTimes(1);
+
+    // Same-tick explicit signed-out with pendingRevocation: true MUST remain locked (revoked = true).
+    revokedTarget.snapshot = {
+      identity: { status: 'signed-out' },
+      runtime: { status: 'disconnected', reason: 'signed-out' },
+      webView: null,
+      busy: 'none',
+      issue: null,
+      pendingRevocation: true,
+    };
+    revokedTarget.dispatchEvent(
+      new CustomEvent('nimi:state-change', { detail: { snapshot: revokedTarget.snapshot } }),
+    );
+    expect(revocationStates).toEqual([true]);
+    expect(revokedClear).toHaveBeenCalledTimes(1);
+
+    // Same-tick explicit signed-out with a revocation reasonCode MUST also remain locked.
+    revokedTarget.snapshot = {
+      identity: { status: 'signed-out' },
+      runtime: { status: 'disconnected', reason: 'signed-out' },
+      webView: null,
+      busy: 'none',
+      issue: {
+        area: 'identity',
+        reasonCode: 'RUNTIME_CLIENT_CONTEXT_INVALID',
+        message: 'Session invalid',
+      },
+      pendingRevocation: false,
+    };
+    revokedTarget.dispatchEvent(
+      new CustomEvent('nimi:state-change', { detail: { snapshot: revokedTarget.snapshot } }),
+    );
+    expect(revocationStates).toEqual([true]);
+    expect(revokedClear).toHaveBeenCalledTimes(1);
+
+    // Non-explicit signed-out (missing runtime.reason='signed-out') MUST NOT clear revocation lock.
+    revokedTarget.snapshot = {
+      identity: { status: 'signed-out' },
+      runtime: { status: 'disconnected' },
+      webView: null,
+      busy: 'none',
+      issue: null,
+      pendingRevocation: false,
+    };
+    revokedTarget.dispatchEvent(
+      new CustomEvent('nimi:state-change', { detail: { snapshot: revokedTarget.snapshot } }),
+    );
+    expect(revocationStates).toEqual([true]);
+    expect(revokedClear).toHaveBeenCalledTimes(1);
+
+    // Clean nimi:state-change-only explicit signed-out clears revocation lock and private cache cleanly.
+    revokedTarget.snapshot = {
+      identity: { status: 'signed-out' },
+      runtime: { status: 'disconnected', reason: 'signed-out' },
+      webView: null,
+      busy: 'none',
+      issue: null,
+      pendingRevocation: false,
+    };
+    revokedTarget.dispatchEvent(
+      new CustomEvent('nimi:state-change', { detail: { snapshot: revokedTarget.snapshot } }),
+    );
+    expect(revocationStates).toEqual([true, false]);
+    expect(revokedClear).toHaveBeenCalledTimes(2);
+
+    // Duplicate signed-out tick does not double-clear.
+    revokedTarget.dispatchEvent(
+      new CustomEvent('nimi:state-change', { detail: { snapshot: revokedTarget.snapshot } }),
+    );
+    expect(revokedClear).toHaveBeenCalledTimes(2);
+
+    // Unsubscribe removes nimi:state-change cleanly.
+    unsubRevoked();
+    revokedTarget.snapshot = {
+      identity: { status: 'signed-out' },
+      runtime: { status: 'disconnected', reason: 'signed-out' },
+      webView: null,
+      busy: 'none',
+      issue: null,
+      pendingRevocation: true,
+    };
+    revokedTarget.dispatchEvent(
+      new CustomEvent('nimi:state-change', { detail: { snapshot: revokedTarget.snapshot } }),
+    );
+    expect(revocationStates).toEqual([true, false]);
+    expect(revokedClear).toHaveBeenCalledTimes(2);
+
+    // (d3) Same-tick pendingRevocation: true directly on nimi:state-change alongside
+    // runtime.reason='signed-out' (without prior nimi:revoked) enters revoked lock and
+    // unlocks only once pendingRevocation clears.
+    const sameTickTarget = new EventTarget();
+    sameTickTarget.scope = scope1;
+    sameTickTarget.snapshot = {
+      identity: { status: 'signed-in', viewKey: 'identity-1' },
+      runtime: { status: 'connected', scope: scope1 },
+      webView: { viewKey: 'web-1-1', scope: scope1 },
+      busy: 'none',
+      issue: null,
+      pendingRevocation: false,
+    };
+    const sameTickRevocation = [];
+    const sameTickClear = vi.fn();
+    const unsubSameTick = subscribeNimiSessionLifecycle(
+      {
+        onClearPrivateCache: sameTickClear,
+        onRevocationChange: isRevoked => sameTickRevocation.push(isRevoked),
+      },
+      { getShellFn: () => sameTickTarget, skipWait: true },
+    );
+
+    sameTickTarget.scope = null;
+    sameTickTarget.snapshot = {
+      identity: { status: 'signed-out' },
+      runtime: { status: 'disconnected', reason: 'signed-out' },
+      webView: null,
+      busy: 'none',
+      issue: null,
+      pendingRevocation: true,
+    };
+    sameTickTarget.dispatchEvent(
+      new CustomEvent('nimi:state-change', { detail: { snapshot: sameTickTarget.snapshot } }),
+    );
+    expect(sameTickRevocation).toEqual([true]);
+    expect(sameTickClear).toHaveBeenCalledTimes(1);
+
+    sameTickTarget.snapshot = {
+      ...sameTickTarget.snapshot,
+      pendingRevocation: false,
+    };
+    sameTickTarget.dispatchEvent(
+      new CustomEvent('nimi:state-change', { detail: { snapshot: sameTickTarget.snapshot } }),
+    );
+    expect(sameTickRevocation).toEqual([true, false]);
+    expect(sameTickClear).toHaveBeenCalledTimes(2);
+    unsubSameTick();
+  });
+});
+
+describe('Self-contained local GDJS preview runtime (Blob FS & extension code writer)', () => {
+  it('rewrites generated game scripts and extension code into same-origin blob URLs while keeping bundled GDJS Runtime URLs intact', async () => {
+    clearNimiGeneratedExtensionCode();
+    const writtenCallback = vi.fn();
+    const writer = makeNimiBlobEventsFunctionCodeWriter({
+      onWriteFile: writtenCallback,
+    });
+
+    const extIncludePath = writer.getIncludeFileFor('gdjs.evtsExt__PlayerDash__Dash');
+    await writer.writeFunctionCode(
+      'gdjs.evtsExt__PlayerDash__Dash',
+      'gdjs.evtsExt__PlayerDash__Dash = { func: function() {} };',
+    );
+    expect(writtenCallback).toHaveBeenCalledWith(
+      expect.objectContaining({ includeFile: extIncludePath }),
+    );
+
+    let blobCounter = 0;
+    const revokedUrls = [];
+    const fakeUrlApi = {
+      createObjectURL: vi.fn(() => `blob:http://127.0.0.1:4423/mock-${++blobCounter}`),
+      revokeObjectURL: vi.fn(url => revokedUrls.push(url)),
+    };
+
+    const fs = new BrowserBlobFileSystem({
+      filesContent: [
+        {
+          filePath: 'http://127.0.0.1:4423/GDJS/Runtime/index.html',
+          text: '<!DOCTYPE html><html><head><link rel="manifest" href="manifest.webmanifest"><!-- GDJS_CODE_FILES --></head><body></body></html>',
+        },
+      ],
+      outputDir: '/nimi-preview/preview',
+      urlApi: fakeUrlApi,
+    });
+
+    expect(
+      fs.makeRelative(
+        'http://127.0.0.1:4423/GDJS/Runtime/gd.js',
+        'http://127.0.0.1:4423/GDJS/Runtime/',
+      ),
+    ).toBe('http://127.0.0.1:4423/GDJS/Runtime/gd.js');
+
+    const extBaseName = fs.fileNameFrom(extIncludePath);
+    fs.copyFile(extIncludePath, `/nimi-preview/preview/${extBaseName}`);
+    fs.writeToFile('/nimi-preview/preview/data.js', 'gdjs.projectData = { layouts: [] };');
+    fs.writeToFile('/nimi-preview/preview/code0.js', 'gdjs.MainSceneCode = {};');
+    fs.writeToFile(
+      '/nimi-preview/preview/index.html',
+      [
+        '<!DOCTYPE html><html><head>',
+        '<link rel="manifest" href="manifest.webmanifest">',
+        '<script src="http://127.0.0.1:4423/GDJS/Runtime/gd.js" crossorigin="anonymous"></script>',
+        `<script src="${extBaseName}" crossorigin="anonymous"></script>`,
+        '<script src="code0.js" crossorigin="anonymous"></script>',
+        '<script src="data.js" crossorigin="anonymous"></script>',
+        '</head><body></body></html>',
+      ].join('\n'),
+    );
+
+    const bundle = fs.buildPreviewBundle();
+    expect(bundle.previewIndexHtmlUrl).toMatch(/^blob:http:\/\/127\.0\.0\.1:4423\/mock-/);
+    expect(bundle.rewrittenHtml).not.toContain('manifest.webmanifest');
+    expect(bundle.rewrittenHtml).toContain('src="http://127.0.0.1:4423/GDJS/Runtime/gd.js"');
+    expect(bundle.rewrittenHtml).not.toContain('src="data.js"');
+    expect(bundle.rewrittenHtml).not.toContain('src="code0.js"');
+    expect(bundle.rewrittenHtml).not.toContain(`src="${extBaseName}"`);
+    expect(bundle.blobUrlsByKey.get('data.js')).toMatch(/^blob:/);
+    expect(bundle.blobUrlsByKey.get('code0.js')).toMatch(/^blob:/);
+    expect(bundle.blobUrlsByKey.get(extBaseName)).toMatch(/^blob:/);
+
+    const rewrittenOptions = fs.rewriteRuntimeGameOptions(
+      {
+        scriptFiles: [
+          { path: 'http://127.0.0.1:4423/GDJS/Runtime/gd.js', hash: 1 },
+          { path: 'code0.js', hash: 2 },
+        ],
+      },
+      bundle.blobUrlsByKey,
+    );
+    expect(rewrittenOptions.scriptFiles[0].path).toBe(
+      'http://127.0.0.1:4423/GDJS/Runtime/gd.js',
+    );
+    expect(rewrittenOptions.scriptFiles[1].path).toBe(bundle.blobUrlsByKey.get('code0.js'));
+
+    fs.revokeCreatedUrls();
+    expect(revokedUrls).toHaveLength(bundle.createdUrls.length);
   });
 });

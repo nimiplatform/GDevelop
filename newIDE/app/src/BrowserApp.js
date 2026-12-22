@@ -10,7 +10,7 @@ import './UI/icomoon-font.css'; // Styles for Icomoon font.
 import browserResourceSources from './ResourcesList/BrowserResourceSources';
 import browserResourceExternalEditors from './ResourcesList/BrowserResourceExternalEditors';
 import BrowserSWPreviewLauncher from './ExportAndShare/BrowserExporters/BrowserSWPreviewLauncher';
-import BrowserS3PreviewLauncher from './ExportAndShare/BrowserExporters/BrowserS3PreviewLauncher';
+import NimiBlobPreviewLauncher from './ExportAndShare/BrowserExporters/NimiBlobPreviewLauncher';
 import {
   browserAutomatedExporters,
   browserManualExporters,
@@ -20,7 +20,7 @@ import makeExtensionsLoader from './JsExtensionsLoader/BrowserJsExtensionsLoader
 import ObjectsEditorService from './ObjectEditor/ObjectsEditorService';
 import ObjectsRenderingService from './ObjectsRendering/ObjectsRenderingService';
 import { makeBrowserSWEventsFunctionCodeWriter } from './EventsFunctionsExtensionsLoader/CodeWriters/BrowserSWEventsFunctionCodeWriter';
-import { makeBrowserS3EventsFunctionCodeWriter } from './EventsFunctionsExtensionsLoader/CodeWriters/BrowserS3EventsFunctionCodeWriter';
+import { makeNimiBlobEventsFunctionCodeWriter } from './EventsFunctionsExtensionsLoader/CodeWriters/NimiBlobEventsFunctionCodeWriter';
 import Providers from './MainFrame/Providers';
 import ProjectStorageProviders from './ProjectsStorage/ProjectStorageProviders';
 import UrlStorageProvider from './ProjectsStorage/UrlStorageProvider';
@@ -54,7 +54,7 @@ export const create = (authentication: Authentication): React.Node => {
       makeEventsFunctionCodeWriter={
         canUseBrowserSW
           ? makeBrowserSWEventsFunctionCodeWriter
-          : makeBrowserS3EventsFunctionCodeWriter
+          : makeNimiBlobEventsFunctionCodeWriter
       }
       // $FlowFixMe[incompatible-type]
       // $FlowFixMe[incompatible-exact]
@@ -89,7 +89,7 @@ export const create = (authentication: Authentication): React.Node => {
                   <BrowserSWPreviewLauncher {...props} ref={ref} />
                 ) : (
                   // $FlowFixMe[incompatible-type]
-                  <BrowserS3PreviewLauncher {...props} ref={ref} />
+                  <NimiBlobPreviewLauncher {...props} ref={ref} />
                 )
               }
               renderShareDialog={props => (

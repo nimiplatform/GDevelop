@@ -23,13 +23,13 @@
     "pack": "nimi-app pack"
   },
   "dependencies": {
-    "@nimiplatform/sdk": "^0.26.0",
-    "@nimiplatform/app-shell": "^0.26.0"
+    "@nimiplatform/sdk": "^0.27.0",
+    "@nimiplatform/app-shell": "^0.27.0"
   },
   "devDependencies": {
     "jsdom": "^26.1.0",
     "vitest": "^3.2.4",
-    "@nimiplatform/app-tools": "^0.17.0",
+    "@nimiplatform/app-tools": "^0.18.0",
     "@nimiplatform/nimi-coding": "^0.7.1"
   },
   "packageManager": "pnpm@10.34.9"

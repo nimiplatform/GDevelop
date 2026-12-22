@@ -15,7 +15,7 @@ locales:
 surface_tone: auto
 access_mode: guest-preview
 public_slug: gdevelop
-routing_mode: spa
+routing_mode: static-pages
 app_access:
   - runtime.consume
 ai_slots:

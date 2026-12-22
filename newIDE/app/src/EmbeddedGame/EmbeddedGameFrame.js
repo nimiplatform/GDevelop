@@ -648,7 +648,9 @@ export const EmbeddedGameFrame = ({
   );
 
   const iframeSource = previewIndexHtmlLocation
-    ? `${previewIndexHtmlLocation}?gameFrameLoadId=${gameFrameLoadId}`
+    ? previewIndexHtmlLocation.startsWith('blob:')
+      ? `${previewIndexHtmlLocation}#gameFrameLoadId=${gameFrameLoadId}`
+      : `${previewIndexHtmlLocation}?gameFrameLoadId=${gameFrameLoadId}`
     : '';
 
   // A new location is a new game to load: it has to announce itself again.

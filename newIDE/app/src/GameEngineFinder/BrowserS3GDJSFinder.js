@@ -39,29 +39,22 @@ const filesToDownload: { [FileSet]: Array<string> } = {
 
 export type TextFileDescriptor = {| text: string, filePath: string |};
 
-export const findGDJS = (
+const getBundledGdjsRoot = (): ?string => {
+  if (typeof window === 'undefined' || !window.location) return null;
+  try {
+    return new URL('./GDJS', window.location.href).href.replace(/\/$/, '');
+  } catch (error) {
+    return null;
+  }
+};
+
+const downloadFilesFromRoot = (
+  gdjsRoot: string,
   fileSet: FileSet
 ): Promise<{|
   gdjsRoot: string,
   filesContent: Array<TextFileDescriptor>,
 |}> => {
-  // Get GDJS for this version. If you updated the version,
-  // run `newIDE/web-app/scripts/deploy-GDJS-Runtime` script.
-  let gdjsRoot = `https://resources.gdevelop-app.com/GDJS-${getIDEVersionWithHash()}`;
-
-  if (Window.isDev()) {
-    gdjsRoot =
-      window.location.hostname === 'localhost'
-        ? // Served by `watch-serve-GDJS-runtime.js` when running the IDE locally.
-          `http://localhost:5002`
-        : // On a deployed development build (e.g. editor-dev), use the runtime
-          // bundled with the build (see `copy-GDJS-Runtime-to-build.js`).
-          // Fetching localhost from a public origin would trigger the browser
-          // "Local Network Access" permission prompt and fail for anyone
-          // not running a local server.
-          `${window.location.origin}/GDJS`;
-  }
-
   return Promise.all(
     filesToDownload[fileSet].map(relativeFilePath => {
       const url = gdjsRoot + relativeFilePath;
@@ -80,10 +73,44 @@ export const findGDJS = (
         }));
       });
     })
-  ).then(filesContent => {
-    return {
-      gdjsRoot,
-      filesContent,
-    };
-  });
+  ).then(filesContent => ({
+    gdjsRoot,
+    filesContent,
+  }));
+};
+
+export const findGDJS = (
+  fileSet: FileSet
+): Promise<{|
+  gdjsRoot: string,
+  filesContent: Array<TextFileDescriptor>,
+|}> => {
+  // Prefer the GDJS Runtime bundled directly with this app origin (works in
+  // Nimi Desktop managed-web, Hosted Web, and local dev without external CDN
+  // dependencies or version-hash 404s).
+  const bundledGdjsRoot = getBundledGdjsRoot();
+  const cdnGdjsRoot = `https://resources.gdevelop-app.com/GDJS-${getIDEVersionWithHash()}`;
+
+  if (bundledGdjsRoot) {
+    return downloadFilesFromRoot(bundledGdjsRoot, fileSet).catch(error => {
+      if (fileSet === 'preview') {
+        throw error;
+      }
+      console.warn(
+        `[BrowserS3GDJSFinder] Falling back to upstream GDJS CDN for "${fileSet}":`,
+        error
+      );
+      return downloadFilesFromRoot(cdnGdjsRoot, fileSet);
+    });
+  }
+
+  let gdjsRoot = cdnGdjsRoot;
+  if (Window.isDev()) {
+    gdjsRoot =
+      window.location.hostname === 'localhost'
+        ? `http://localhost:5002`
+        : `${window.location.origin}/GDJS`;
+  }
+
+  return downloadFilesFromRoot(gdjsRoot, fileSet);
 };

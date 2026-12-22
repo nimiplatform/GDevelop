@@ -106,6 +106,7 @@ const NimiGameStudioPanel: any = React.forwardRef<Props, any>(
     const [isLoadingPcList, setIsLoadingPcList] = React.useState<boolean>(false);
     const [savedPcProjects, setSavedPcProjects] = React.useState<?Array<SavedNimiProjectEntry>>(null);
     const [storageNotice, setStorageNotice] = React.useState<string>('');
+    const sessionEpochRef = React.useRef<number>(0);
 
     // Sprite generator state
     const [spritePrompt, setSpritePrompt] = React.useState<string>('');
@@ -186,12 +187,14 @@ const NimiGameStudioPanel: any = React.forwardRef<Props, any>(
       }
     }, [isActive, setToolbar]);
 
-    // Subscribe to genuine revocation / manual disconnect to abort streams and
-    // clear authenticated PC project listings without disturbing open local projects.
+    // Subscribe to genuine revocation, explicit sign-out, manual disconnect, and
+    // cross-account viewKey switches to abort streams and clear authenticated PC
+    // project listings without disturbing open local projects.
     React.useEffect(() => {
       const unsubscribe = subscribeNimiSessionLifecycle({
         onAbortInFlight: abortAllInFlight,
         onClearPrivateCache: () => {
+          sessionEpochRef.current += 1;
           setSavedPcProjects(null);
           setStorageNotice('');
         },
@@ -228,8 +231,7 @@ const NimiGameStudioPanel: any = React.forwardRef<Props, any>(
       designerAbortRef.current = controller;
       setIsDesigning(true);
       setDesignerNotice('');
-      setDesignerOutput('');
-      setParsedBlueprint(null);
+      let hasStartedStreaming = false;
 
       try {
         const result = await streamGameDesignBlueprint({
@@ -237,6 +239,10 @@ const NimiGameStudioPanel: any = React.forwardRef<Props, any>(
           currentProjectSummary: summarizeOpenProject(project),
           signal: controller.signal,
           onDelta: (_delta, fullText) => {
+            if (!hasStartedStreaming) {
+              hasStartedStreaming = true;
+              setParsedBlueprint(null);
+            }
             setDesignerOutput(fullText);
           },
         });
@@ -320,6 +326,7 @@ const NimiGameStudioPanel: any = React.forwardRef<Props, any>(
     }, [getEffectiveBlueprint, projectHost, onOpenLayout]);
 
     const handleSaveToNimiPc = React.useCallback(async () => {
+      const requestEpoch = sessionEpochRef.current;
       setIsSavingPc(true);
       setStorageNotice('');
       try {
@@ -357,6 +364,8 @@ const NimiGameStudioPanel: any = React.forwardRef<Props, any>(
           projectJson,
         });
 
+        if (sessionEpochRef.current !== requestEpoch) return;
+
         if (result.status === 'saved') {
           setStorageNotice(
             `Saved "${result.entry.name}" (${Math.max(
@@ -375,19 +384,23 @@ const NimiGameStudioPanel: any = React.forwardRef<Props, any>(
           setStorageNotice(result.message || 'Could not save project.');
         }
       } catch (err) {
-        setStorageNotice(
-          `Save failed: ${err instanceof Error ? err.message : String(err)}`
-        );
+        if (sessionEpochRef.current === requestEpoch) {
+          setStorageNotice(
+            `Save failed: ${err instanceof Error ? err.message : String(err)}`
+          );
+        }
       } finally {
         setIsSavingPc(false);
       }
     }, [project, getEffectiveBlueprint]);
 
     const handleLoadPcList = React.useCallback(async () => {
+      const requestEpoch = sessionEpochRef.current;
       setIsLoadingPcList(true);
       setStorageNotice('');
       try {
         const result = await listProjectsFromNimiPc();
+        if (sessionEpochRef.current !== requestEpoch) return;
         if (result.status === 'ok') {
           setSavedPcProjects(result.projects);
           if (result.projects.length === 0) {
@@ -404,8 +417,10 @@ const NimiGameStudioPanel: any = React.forwardRef<Props, any>(
     const handleOpenPcProject = React.useCallback(
       async (entry: SavedNimiProjectEntry) => {
         if (!projectHost) return;
+        const requestEpoch = sessionEpochRef.current;
         setStorageNotice('');
         const loaded = await loadProjectFromNimiPc({ id: entry.id });
+        if (sessionEpochRef.current !== requestEpoch) return;
         if (loaded.status === 'ok') {
           try {
             if (loaded.projectJson && loaded.projectJson.nimiBlueprint && global.gd) {

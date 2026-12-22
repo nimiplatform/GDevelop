@@ -14,8 +14,6 @@ onlyBuiltDependencies:
   - protobufjs
   - "@nimiplatform/app-tools"
 overrides:
-  "@nimiplatform/app-shell": "file:../../../nimi/.local/tarballs/nimiplatform-app-shell-0.26.0.tgz"
-  "@nimiplatform/app-tools": "file:../../../nimi/.local/tarballs/nimiplatform-app-tools-0.17.0.tgz"
   "@esotericsoftware/spine-pixi-v7>@pixi/assets": "7.4.2"
   "@esotericsoftware/spine-pixi-v7>@pixi/core": "7.4.2"
   "@esotericsoftware/spine-pixi-v7>@pixi/display": "7.4.2"
