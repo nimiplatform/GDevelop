@@ -14,6 +14,7 @@ import {
 import { getElectronAccelerator } from '../KeyboardShortcuts';
 import { isMacLike } from '../Utils/Platform';
 import Window from '../Utils/Window';
+import { hostedAssetRoot } from '../Utils/EditorAssetPath';
 import optionalRequire from '../Utils/OptionalRequire';
 const electron = optionalRequire('electron');
 
@@ -241,11 +242,13 @@ export const buildMainMenuDeclarativeTemplate = ({
         label: i18n._(t`Show Home`),
         onClickSendEvent: 'main-menu-open-home-page',
       },
-      {
-        label: i18n._(t`Open Debugger`),
-        onClickSendEvent: 'main-menu-open-debugger',
-        enabled: !!project,
-      },
+      hostedAssetRoot
+        ? { label: i18n._(t`Debugger (desktop only)`), enabled: false }
+        : {
+            label: i18n._(t`Open Debugger`),
+            onClickSendEvent: 'main-menu-open-debugger',
+            enabled: !!project,
+          },
       {
         label: i18n._(t`Global search`),
         onClickSendEvent: 'main-menu-open-global-search',

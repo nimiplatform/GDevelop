@@ -2,6 +2,7 @@
 import { t } from '@lingui/macro';
 import { type MessageDescriptor } from '../Utils/i18n/MessageDescriptor.flow';
 import Window from '../Utils/Window';
+import { hostedAssetRoot } from '../Utils/EditorAssetPath';
 
 export type CommandName =
   | 'QUIT_APP'
@@ -152,7 +153,9 @@ const commandsList: { [CommandName]: CommandMetadata } = {
   LAUNCH_NEW_PREVIEW: { area: 'PROJECT', displayText: t`Launch new preview` },
   LAUNCH_DEBUG_PREVIEW: {
     area: 'PROJECT',
-    displayText: t`Launch preview with debugger and profiler`,
+    displayText: hostedAssetRoot
+      ? t`Debugger (desktop only)`
+      : t`Launch preview with debugger and profiler`,
   },
   LAUNCH_NETWORK_PREVIEW: {
     area: 'PROJECT',

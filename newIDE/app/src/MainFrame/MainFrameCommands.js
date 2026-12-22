@@ -13,6 +13,7 @@ import {
   enumerateGameplayTests,
 } from '../ProjectManager/EnumerateProjectItems';
 import { type FileMetadata } from '../ProjectsStorage';
+import { hostedAssetRoot } from '../Utils/EditorAssetPath';
 
 type Item =
   | gdLayout
@@ -104,7 +105,7 @@ const useMainFrameCommands = (handlers: CommandHandlers) => {
 
   useCommand(
     'LAUNCH_DEBUG_PREVIEW',
-    handlers.previewEnabled && handlers.allowNetworkPreview,
+    !hostedAssetRoot && handlers.previewEnabled && handlers.allowNetworkPreview,
     {
       handler: handlers.onLaunchDebugPreview,
     }

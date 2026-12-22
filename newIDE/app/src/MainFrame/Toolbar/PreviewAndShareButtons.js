@@ -12,6 +12,7 @@ import { useResponsiveWindowSize } from '../../UI/Responsive/ResponsiveWindowMea
 import ResponsiveRaisedButton from '../../UI/ResponsiveRaisedButton';
 import PreferencesContext from '../../MainFrame/Preferences/PreferencesContext';
 import { useIsGameplayTestRunInProgress } from '../../GameplayTests/GameplayTestRunner';
+import { hostedAssetRoot } from '../../Utils/EditorAssetPath';
 
 export type PreviewAndShareButtonsProps = {|
   onPreviewWithoutHotReload: (?{ numberOfWindows: number }) => Promise<void>,
@@ -63,11 +64,13 @@ const PreviewAndShareButtons: React.ComponentType<PreviewAndShareButtonsProps> =
             click: onNetworkPreview,
             enabled: canDoNetworkPreview && !isGameplayTestRunInProgress,
           },
-          {
-            label: i18n._(t`Start Preview and Debugger`),
-            click: onOpenDebugger,
-            enabled: !isGameplayTestRunInProgress,
-          },
+          hostedAssetRoot
+            ? { label: i18n._(t`Debugger (desktop only)`), enabled: false }
+            : {
+                label: i18n._(t`Start Preview and Debugger`),
+                click: onOpenDebugger,
+                enabled: !isGameplayTestRunInProgress,
+              },
           preferences.values.openDiagnosticReportAutomatically
             ? null
             : {
