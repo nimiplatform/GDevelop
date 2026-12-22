@@ -25,6 +25,7 @@ import PurchaseClaimDialog from '../Profile/PurchaseClaimDialog';
 import Window from '../Utils/Window';
 import { markLegacySkyboxes } from '../Utils/LegacySkyboxOrientation';
 import { isWebGL2Supported } from '../Utils/WebGL';
+import { hostedAssetRoot } from '../Utils/EditorAssetPath';
 import { setInGameEditorRendererCreationFailed } from '../EmbeddedGame/InGameEditorAvailability';
 import { showErrorBox } from '../UI/Messages/MessageBox';
 import EditorTabsPane, {
@@ -3078,6 +3079,16 @@ const MainFrame = (props: Props): React.MixedElement => {
     }: LaunchPreviewOptions) => {
       if (!currentProject) return;
       if (currentProject.getLayoutsCount() === 0) return;
+      if (
+        hostedAssetRoot &&
+        launchCaptureOptions?.previewVideo === 'recorded-by-user'
+      ) {
+        await showAlert({
+          title: t`Recording unavailable`,
+          message: t`Web previews run separately from the editor. Use GDevelop for desktop to record a preview.`,
+        });
+        return;
+      }
       if (getIsGameplayTestRunInProgress()) {
         // Launching or hot-reloading a preview would interfere with the
         // gameplay test being run (the game also ignores these commands,
@@ -3176,7 +3187,7 @@ const MainFrame = (props: Props): React.MixedElement => {
       // from the user.
       findAndLogProjectPreviewErrors(currentProject);
 
-      const fallbackAuthor = authenticatedUser.profile
+      const fallbackAuthor = !hostedAssetRoot && authenticatedUser.profile
         ? {
             username: authenticatedUser.profile.username || '',
             id: authenticatedUser.profile.id,
@@ -3184,8 +3195,10 @@ const MainFrame = (props: Props): React.MixedElement => {
         : null;
 
       const [authenticatedPlayer, captureOptions] = await Promise.all([
-        isForInGameEdition ? null : getAuthenticatedPlayerForPreview(),
-        isForInGameEdition
+        isForInGameEdition || hostedAssetRoot
+          ? null
+          : getAuthenticatedPlayerForPreview(),
+        isForInGameEdition || hostedAssetRoot
           ? null
           : createCaptureOptionsForPreview(launchCaptureOptions),
       ]);
@@ -3308,6 +3321,7 @@ const MainFrame = (props: Props): React.MixedElement => {
       preferences.getIsAlwaysOnTopInPreview,
       preferences.values.openDiagnosticReportAutomatically,
       currentlyRunningInAppTutorial,
+      showAlert,
       getAuthenticatedPlayerForPreview,
       onCaptureFinished,
       createCaptureOptionsForPreview,
@@ -6580,8 +6594,9 @@ const MainFrame = (props: Props): React.MixedElement => {
           )}
         <EmbeddedGameFrame
           key={currentProject ? currentProject.ptr : 0}
-          // The in-game editor requires WebGL2 (a message is shown instead).
+          // The embedded editor needs WebGL2 and direct debugger access.
           enabled={
+            !hostedAssetRoot &&
             (gameEditorMode === 'embedded-game' ||
               preferences.getUseRealTime2DEditor()) &&
             isWebGL2Supported()

@@ -1,6 +1,6 @@
 // @flow
 
-import { editorAssetPath } from './Utils/EditorAssetPath';
+import { editorAssetPath, hostedAssetRoot } from './Utils/EditorAssetPath';
 import 'element-closest';
 // $FlowFixMe[missing-export]
 import React, { Component, type Element } from 'react';
@@ -106,8 +106,12 @@ class Bootstrapper extends Component<{}, State> {
             )
             .catch(this.handleEditorLoadError);
         } else {
-          import(/* webpackChunkName: "browser-app" */ './BrowserApp')
-            .then(module =>
+          Promise.all([
+            import(/* webpackChunkName: "browser-app" */ './BrowserApp'),
+            // Use Pixi's prewritten shader uniform synchronizer under Hosted Web CSP.
+            hostedAssetRoot && import('@pixi/unsafe-eval'),
+          ])
+            .then(([module]) =>
               this.setState({
                 App: module.create(this.authentication),
                 loadingMessage: '',

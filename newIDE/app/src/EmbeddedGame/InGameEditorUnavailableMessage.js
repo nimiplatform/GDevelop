@@ -40,7 +40,9 @@ export const InGameEditorUnavailableMessage = ({
           <Grid3d fontSize="large" />
           <Spacer />
           <Text size="block-title">
-            {reason === 'webgl2-not-supported' ? (
+            {reason === 'isolated-preview' ? (
+              <Trans>The 3D editor needs a live connection to the game.</Trans>
+            ) : reason === 'webgl2-not-supported' ? (
               <Trans>The 3D editor is not available on this device.</Trans>
             ) : (
               <Trans>The 3D editor could not start.</Trans>
@@ -49,7 +51,13 @@ export const InGameEditorUnavailableMessage = ({
         </Line>
         <Divider />
         <AlertMessage kind="warning">
-          {reason === 'webgl2-not-supported' ? (
+          {reason === 'isolated-preview' ? (
+            <Trans>
+              Web previews run separately from the editor. Switch to the 2D
+              editor and use Preview to play your scene, or open the project
+              in GDevelop for desktop to edit in 3D.
+            </Trans>
+          ) : reason === 'webgl2-not-supported' ? (
             <Trans>
               The 3D editor requires WebGL2, which is not supported by this
               device. Updating your graphics drivers can solve this. In the

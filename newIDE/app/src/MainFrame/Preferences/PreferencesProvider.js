@@ -32,6 +32,7 @@ import {
 } from '../../Utils/Language';
 import { type GamesDashboardOrderBy } from '../../GameDashboard/GamesList';
 import { isWebGL2Supported } from '../../Utils/WebGL';
+import { hostedAssetRoot } from '../../Utils/EditorAssetPath';
 import {
   CHECK_APP_UPDATES_TIMEOUT,
   PERIODIC_APP_UPDATES_TIMEOUT,
@@ -851,8 +852,12 @@ export default class PreferencesProvider extends React.Component<Props, State> {
   }
 
   _getUseRealTime2DEditor(): boolean {
-    // The real-time 2D editor runs the game, which requires WebGL2.
-    return !this.state.values.useLegacy2DEditor && isWebGL2Supported();
+    // Real-time editing needs a debugger connection to the running game.
+    return (
+      !hostedAssetRoot &&
+      !this.state.values.useLegacy2DEditor &&
+      isWebGL2Supported()
+    );
   }
 
   _setShowBasicProfilingCounters(showBasicProfilingCounters: boolean) {

@@ -4,7 +4,8 @@ GDevelop is an open-source, no-code 2D/3D game and interactive story creation st
 
 ## What You Can Do Right Away
 
-- **Create and edit projects immediately**: Open GDevelop in Guest Preview without an account wall, create a blank 2D/3D project, arrange scenes and objects, and author game logic with visual event sheets.
+- **Start a project** without signing in. Arrange objects in a 2D scene, add events and click Preview to run the game in a separate window.
+- **In the browser**, previews run in isolation with a size limit. They cannot use network services or save game progress. Use the desktop app for live 3D editing, debugging and recording.
 - **Design games with AI Game Studio**: Open **AI Game Studio** from the top titlebar to stream structured game design briefs, scene object lists, GDevelop event-sheet blueprints, dialogue trees, and ready-to-open starter GDevelop projects using your configured Nimi AI models.
 - **Generate optional game art and SFX**: Use the optional **Sprites** (`image.generate`) and **SFX** (`audio.sound_effect.generate`) tabs inside AI Game Studio to create 2D character concepts, tiles, backgrounds, and game sound effects, and download them for your project.
 - **Save and restore projects on your Nimi PC**: Save your active GDevelop project or AI starter blueprint to Nimi Runtime managed storage (`gdevelop/v1/projects.json`, with large project JSON files stored as binary assets) and reopen it later from the Studio panel.

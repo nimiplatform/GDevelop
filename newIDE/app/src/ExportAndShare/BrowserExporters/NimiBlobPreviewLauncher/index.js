@@ -2,6 +2,9 @@
 import * as React from 'react';
 import BrowserPreviewErrorDialog from '../BrowserPreview/BrowserPreviewErrorDialog';
 import BrowserBlobFileSystem from './BrowserBlobFileSystem';
+import { getNimiShell } from '@nimiplatform/app-shell';
+import { hostedAssetRoot } from '../../../Utils/EditorAssetPath';
+import { buildHostedPreview, showHostedPreview } from './HostedPreview';
 import { findGDJS } from '../../../GameEngineFinder/BrowserS3GDJSFinder';
 import assignIn from 'lodash/assignIn';
 import {
@@ -76,6 +79,7 @@ export default class NimiBlobPreviewLauncher extends React.Component<
 > {
   canDoNetworkPreview = (): any => false;
   _activeBlobUrls: Array<string> = [];
+  _hostedWindows: Set<WindowProxy> = new Set();
 
   // $FlowFixMe[missing-local-annot]
   state = {
@@ -96,10 +100,17 @@ export default class NimiBlobPreviewLauncher extends React.Component<
   };
 
   componentWillUnmount() {
+    this._closeHostedPreviews();
     this._revokeTrackedBlobUrls();
   }
 
+  _closeHostedPreviews = () => {
+    this._hostedWindows.forEach(popup => popup.close());
+    this._hostedWindows.clear();
+  };
+
   closeAllPreviews = () => {
+    this._closeHostedPreviews();
     browserPreviewDebuggerServer.closeAllConnections();
     this._revokeTrackedBlobUrls();
   };
@@ -158,18 +169,26 @@ export default class NimiBlobPreviewLauncher extends React.Component<
       !previewOptions.isForGameplayTest &&
       !!debuggerIds.length;
 
-    try {
-      await this.getPreviewDebuggerServer().startServer({
-        origin: window.location.origin,
-      });
-    } catch (err) {
-      console.error(
-        '[NimiBlobPreviewLauncher] Unable to start the Debugger Server for the preview:',
-        err
-      );
+    if (!hostedAssetRoot) {
+      try {
+        await this.getPreviewDebuggerServer().startServer({
+          origin: window.location.origin,
+        });
+      } catch (err) {
+        console.error(
+          '[NimiBlobPreviewLauncher] Unable to start the Debugger Server for the preview:',
+          err
+        );
+      }
     }
 
     try {
+      if (hostedAssetRoot && previewOptions.isForGameplayTest) {
+        throw new Error('Gameplay tests require a live connection to the game. Use GDevelop for desktop.');
+      }
+      if (hostedAssetRoot && (!previewWindows || !previewWindows.length)) {
+        throw new Error('Allow pop-ups to open a game preview.');
+      }
       const {
         exporter,
         outputDir,
@@ -199,7 +218,7 @@ export default class NimiBlobPreviewLauncher extends React.Component<
         );
       }
 
-      previewExportOptions.useWindowMessageDebuggerClient();
+      if (!hostedAssetRoot) previewExportOptions.useWindowMessageDebuggerClient();
 
       const includeFileHashs = this.props.getIncludeFileHashs();
       for (const includeFile in includeFileHashs) {
@@ -296,12 +315,30 @@ export default class NimiBlobPreviewLauncher extends React.Component<
         );
       }
 
-      const gdevelopResourceToken = getGDevelopResourceJwtToken();
+      const gdevelopResourceToken = !hostedAssetRoot && getGDevelopResourceJwtToken();
       if (gdevelopResourceToken) {
         previewExportOptions.setGDevelopResourceToken(gdevelopResourceToken);
       }
 
       exporter.exportProjectForPixiPreview(previewExportOptions);
+
+      if (hostedAssetRoot && previewWindows) {
+        previewExportOptions.delete();
+        exporter.delete();
+        const html = await buildHostedPreview(
+          browserBlobFileSystem.getWrittenFiles(),
+          window.location.origin + hostedAssetRoot + '/GDJS/Runtime/'
+        );
+        const sandboxUrl = getNimiShell()?.bootstrap.previewSandboxUrl;
+        await Promise.all(
+          previewWindows.map(popup => showHostedPreview(popup, sandboxUrl, html))
+        );
+        this._hostedWindows.forEach(popup => {
+          if (popup.closed) this._hostedWindows.delete(popup);
+        });
+        previewWindows.forEach(popup => this._hostedWindows.add(popup));
+        return;
+      }
 
       const {
         previewIndexHtmlUrl,
@@ -434,6 +471,9 @@ export default class NimiBlobPreviewLauncher extends React.Component<
         )}ms.`
       );
     } catch (error) {
+      if (hostedAssetRoot && previewWindows) {
+        previewWindows.forEach(popup => popup.close());
+      }
       console.error(
         `[NimiBlobPreviewLauncher] Error launching preview ${previewId}:`,
         error

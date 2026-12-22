@@ -21,6 +21,7 @@ import {
   subscribeNimiSessionLifecycle,
 } from '../newIDE/app/src/Nimi/nimiRuntime.js';
 import BrowserBlobFileSystem from '../newIDE/app/src/ExportAndShare/BrowserExporters/NimiBlobPreviewLauncher/BrowserBlobFileSystem.js';
+import { buildHostedPreview } from '../newIDE/app/src/ExportAndShare/BrowserExporters/NimiBlobPreviewLauncher/HostedPreview.js';
 import {
   clearNimiGeneratedExtensionCode,
   makeNimiBlobEventsFunctionCodeWriter,
@@ -1326,6 +1327,54 @@ describe('Nimi PC storage contract (not-found, JSON normalization, asset offload
 });
 
 describe('Self-contained local GDJS preview runtime (Blob FS & extension code writer)', () => {
+  const runtimeRoot = 'https://gdevelop.nimi.xyz/_releases/5.6.290/GDJS/Runtime/';
+
+  it('packages GDJS, extensions and multiple scenes in export order with no editor-side execution', async () => {
+    const scripts = [runtimeRoot + 'gd.js', 'extension.js', 'code0.js', 'code1.js', 'data.js'];
+    const files = new Map([
+      ['index.html', '<link rel="manifest" href="manifest.webmanifest">' +
+        scripts.map(src => `<script src="${src}" crossorigin="anonymous"></script>`).join('')],
+      ['extension.js', 'gdjs.extension = {};'],
+      ['code0.js', 'gdjs.scene0 = "blue";'],
+      ['code1.js', 'gdjs.scene1 = "湖畔 </script>";'],
+      ['data.js', 'gdjs.projectData = {};'],
+    ]);
+    const runtime = 'var gdjs = {};';
+    const request = vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+      ok: true,
+      blob: async () => new Blob([runtime]),
+    });
+    try {
+      const html = await buildHostedPreview(files, runtimeRoot);
+      expect(request).toHaveBeenCalledTimes(1);
+      expect(request.mock.calls[0][0].href).toBe(scripts[0]);
+      expect(request.mock.calls[0][1]).toMatchObject({
+        credentials: 'omit', mode: 'same-origin', redirect: 'error',
+      });
+      expect(html).not.toMatch(/manifest|blob:|https:|湖畔/);
+      const data = Array.from(html.matchAll(/src="data:[^,]+,([^"]+)"/g),
+        ([, code]) => Buffer.from(code, 'base64').toString('utf8'));
+      expect(data).toEqual([runtime, ...scripts.slice(1).map(src => files.get(src))]);
+    } finally {
+      request.mockRestore();
+    }
+  });
+
+  it('refuses preview scripts outside the release and HTML above the sandbox limit', async () => {
+    const request = vi.spyOn(globalThis, 'fetch');
+    try {
+      for (const src of ['https://other.example/a.js', runtimeRoot + '../private.js']) {
+        const files = new Map([['index.html', `<script src="${src}"></script>`]]);
+        await expect(buildHostedPreview(files, runtimeRoot)).rejects.toThrow('outside');
+      }
+      expect(request).not.toHaveBeenCalled();
+      const oversized = new Map([['index.html', 'x'.repeat(16 * 1024 * 1024 + 1)]]);
+      await expect(buildHostedPreview(oversized, runtimeRoot)).rejects.toThrow('size limit');
+    } finally {
+      request.mockRestore();
+    }
+  });
+
   it('rewrites generated game scripts and extension code into same-origin blob URLs while keeping bundled GDJS Runtime URLs intact', async () => {
     clearNimiGeneratedExtensionCode();
     const writtenCallback = vi.fn();

@@ -50,6 +50,7 @@ import defaultShortcuts, {
 } from '../../KeyboardShortcuts/DefaultShortcuts';
 import AlertMessage from '../../UI/AlertMessage';
 import { isWebGL2Supported } from '../../Utils/WebGL';
+import { hostedAssetRoot } from '../../Utils/EditorAssetPath';
 import ErrorBoundary from '../../UI/ErrorBoundary';
 import { LiveMcpServerContext } from '../../LiveMcpServer/LiveMcpServerContext';
 import CompactSelectField from '../../UI/CompactSelectField';
@@ -1132,9 +1133,11 @@ const PreferencesDialog = ({
               label: i18n._(t`Display the old, legacy 2D editor`),
               renderControl: () =>
                 renderToggle(
-                  values.useLegacy2DEditor || !is3DRenderingSupported,
+                  !!hostedAssetRoot ||
+                    values.useLegacy2DEditor ||
+                    !is3DRenderingSupported,
                   setUseLegacy2DEditor,
-                  !is3DRenderingSupported
+                  !!hostedAssetRoot || !is3DRenderingSupported
                 ),
             },
           ],

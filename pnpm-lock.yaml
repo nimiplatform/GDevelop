@@ -129,6 +129,9 @@ importers:
       '@nimiplatform/sdk':
         specifier: ^0.27.1
         version: 0.27.1(@grpc/grpc-js@1.14.7)
+      '@pixi/unsafe-eval':
+        specifier: 7.4.2
+        version: 7.4.2(@pixi/core@7.4.2)
       '@supercharge/promise-pool':
         specifier: ^1.6.0
         version: 1.9.0
@@ -2494,6 +2497,11 @@ packages:
 
   '@pixi/ticker@7.4.2':
     resolution: {integrity: sha512-cAvxCh/KI6IW4m3tp2b+GQIf+DoSj9NNmPJmsOeEJ7LzvruG8Ps7SKI6CdjQob5WbceL1apBTDbqZ/f77hFDiQ==}
+
+  '@pixi/unsafe-eval@7.4.2':
+    resolution: {integrity: sha512-45LM2mpqziNTeIORjgJl042CyssfZ17gfHHWcPZIZIGtiXSBPBy+mKvtHh5PraG0wBxAk/Bcr+nCYtAl8yuwgw==}
+    peerDependencies:
+      '@pixi/core': 7.4.2
 
   '@pixi/utils@7.4.2':
     resolution: {integrity: sha512-aU/itcyMC4TxFbmdngmak6ey4kC5c16Y5ntIYob9QnjNAfD/7GTsYIBnP6FqEAyO1eq0MjkAALxdONuay1BG3g==}
@@ -13711,6 +13719,10 @@ snapshots:
       '@pixi/extensions': 7.4.2
       '@pixi/settings': 7.4.2
       '@pixi/utils': 7.4.2
+
+  '@pixi/unsafe-eval@7.4.2(@pixi/core@7.4.2)':
+    dependencies:
+      '@pixi/core': 7.4.2
 
   '@pixi/utils@7.4.2':
     dependencies:
