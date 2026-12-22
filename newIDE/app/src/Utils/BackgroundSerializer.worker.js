@@ -1,6 +1,8 @@
 /* eslint-env worker */
 // @flow
 
+import { editorAssetPath } from './EditorAssetPath';
+
 let modulePromise /*: ?Promise<libGDevelop>*/ = null;
 
 const log = (message /*: string */) => {
@@ -12,7 +14,7 @@ const getLibGDevelop = (versionWithHash /*: string */) => {
 
   modulePromise = new Promise((resolve, reject) => {
     try {
-      const url = `/libGD.js?cache-buster=${versionWithHash}`;
+      const url = editorAssetPath('/libGD.js') + `?cache-buster=${versionWithHash}`;
       // Load libGD.js in the worker context.
       // eslint-disable-next-line no-undef
       importScripts(url);
@@ -33,12 +35,7 @@ const getLibGDevelop = (versionWithHash /*: string */) => {
         // Override the resolved URL for the .wasm file,
         // to ensure a new version is fetched when the version changes.
         locateFile: (path /*: string */, prefix /*: string */) => {
-          // This function is called by Emscripten to locate the .wasm file only.
-          // As the wasm is at the root of the public folder, we can just return
-          // the path to the file.
-          // Plus, on Electron, the prefix seems to be pointing to the root of the
-          // app.asar archive, which is completely wrong.
-          return path + `?cache-buster=${versionWithHash}`;
+          return editorAssetPath(path) + `?cache-buster=${versionWithHash}`;
         },
       })
         .then(module => {

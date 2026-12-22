@@ -1,4 +1,5 @@
 // @flow
+import { editorAssetPath } from '../Utils/EditorAssetPath';
 import { Trans } from '@lingui/macro';
 
 import * as React from 'react';
@@ -134,7 +135,7 @@ export const CodeEditor = ({
       // (used, at least, for auto-completions).
       window.MonacoEnvironment = {
         getWorkerUrl: function(workerId, label) {
-          return 'external/monaco-editor-min/vs/base/worker/workerMain.js';
+          return editorAssetPath('external/monaco-editor-min/vs/base/worker/workerMain.js');
         },
       };
 

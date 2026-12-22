@@ -1,10 +1,11 @@
 // @flow
+import { editorAssetPath } from './EditorAssetPath';
 
 /**
  * The folder containing the Draco decoder files (used to read compressed 3D
  * models), relative to the editor index.html.
  */
-export const dracoDecoderPath = './external/draco/gltf/';
+export const dracoDecoderPath = editorAssetPath('./external/draco/gltf/');
 
 export type DracoDecoderFiles = {|
   dracoWasmWrapperJs: ArrayBuffer,

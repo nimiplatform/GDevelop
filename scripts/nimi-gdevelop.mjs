@@ -4,6 +4,7 @@ import {
   existsSync,
   mkdirSync,
   readdirSync,
+  renameSync,
   readFileSync,
   rmSync,
   statSync,
@@ -14,6 +15,7 @@ import { createRequire } from 'node:module';
 import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { hostedWebViteConfig, packHostedWeb } from '@nimiplatform/app-tools/web/release';
 import {
   buildDevInjectedHeadHtml,
   createDevShellAssetMiddleware,
@@ -269,11 +271,11 @@ function shouldIncludeGdjsRuntimePath(relPosix) {
   return true;
 }
 
-function copyFilteredDir(srcRoot, destRoot, predicate = shouldIncludeBuildPath) {
+function copyFilteredDir(srcRoot, destRoot, predicate = shouldIncludeBuildPath, releaseDir = '') {
   let fileCount = 0;
   let totalBytes = 0;
 
-  function walk(curSrc, curDest, relBase) {
+  function walk(curSrc, relBase) {
     const entries = readdirSync(curSrc, { withFileTypes: true });
     for (const entry of entries) {
       const relPosix = relBase ? `${relBase}/${entry.name}` : entry.name;
@@ -281,19 +283,29 @@ function copyFilteredDir(srcRoot, destRoot, predicate = shouldIncludeBuildPath) 
         continue;
       }
       const srcPath = path.join(curSrc, entry.name);
-      const destPath = path.join(curDest, entry.name);
       if (entry.isDirectory()) {
-        walk(srcPath, destPath, relPosix);
+        walk(srcPath, relPosix);
       } else if (entry.isFile()) {
+        // The IDE resolves image libraries and editor HTML relative to the page.
+        const atRoot = relPosix.endsWith('.html') || /^(res|JsPlatform)\//.test(relPosix);
+        const destPath = path.join(destRoot, atRoot ? '' : releaseDir, relPosix);
         mkdirSync(path.dirname(destPath), { recursive: true });
-        copyFileSync(srcPath, destPath);
+        if (releaseDir && relPosix.startsWith('external/') && relPosix.endsWith('.html')) {
+          const page = readFileSync(srcPath, 'utf8').replace(
+            /\b(src|href)="([^"]+\.(?:js|css))"/g,
+            (_, attr, url) => attr + '="' + path.posix.join('/', releaseDir, path.posix.dirname(relPosix), url) + '"',
+          );
+          writeFileSync(destPath, page);
+        } else {
+          copyFileSync(srcPath, destPath);
+        }
         fileCount += 1;
         totalBytes += statSync(destPath).size;
       }
     }
   }
 
-  walk(srcRoot, destRoot, '');
+  walk(srcRoot, '');
   return { fileCount, totalBytes };
 }
 
@@ -609,6 +621,20 @@ async function runBuild(target) {
     ...(isWeb ? { NIMI_APP_CARRIER: 'web' } : {}),
     ...(target === 'web-release' ? { NIMI_WEB_RELEASE: '1' } : {}),
   };
+  const outDir =
+    target === 'desktop'
+      ? path.join(repoRoot, 'dist', 'renderer')
+      : path.join(repoRoot, 'dist-web');
+  const releaseConfig = target === 'web-release'
+    ? hostedWebViteConfig(
+        parseAppManifestV2(readFileSync(path.join(repoRoot, 'nimi.app.yaml'), 'utf8')),
+        env,
+        'same-origin-cookie',
+        { root: repoRoot, outDir },
+      )
+    : null;
+  const releaseDir = releaseConfig ? path.posix.dirname(releaseConfig.build.assetsDir) : '';
+  if (releaseDir) env.PUBLIC_URL = '/' + releaseDir;
   ensureGDevelopResources(env);
 
   const buildScript = resolveRewiredScript('build');
@@ -618,25 +644,26 @@ async function runBuild(target) {
   console.log('[nimi-gdevelop] Verifying build output...');
   runNodeScriptSync(path.join(ideScriptsDir, 'check-build-output.js'), [], ideRoot, env);
 
-  const outDir =
-    target === 'desktop'
-      ? path.join(repoRoot, 'dist', 'renderer')
-      : path.join(repoRoot, 'dist-web');
   rmSync(outDir, { recursive: true, force: true });
   mkdirSync(outDir, { recursive: true });
 
-  const ideCopy = copyFilteredDir(path.join(ideRoot, 'build'), outDir);
+  const ideCopy = copyFilteredDir(path.join(ideRoot, 'build'), outDir, shouldIncludeBuildPath, releaseDir);
   const gdjsRuntimeSrc = path.join(
     ideRoot,
     'node_modules',
     'GDJS-for-web-app-only',
     'Runtime',
   );
-  const gdjsCopy = copyFilteredDir(
-    gdjsRuntimeSrc,
-    path.join(outDir, 'GDJS', 'Runtime'),
-    shouldIncludeGdjsRuntimePath,
-  );
+  const runtimeDir = path.join(outDir, releaseDir, 'GDJS', 'Runtime');
+  const gdjsCopy = copyFilteredDir(gdjsRuntimeSrc, runtimeDir, file => {
+    // Browser HTML5 export reads this notice alongside the preview template.
+    if (releaseDir && (file === 'Electron' || file === 'Electron/LICENSE.GDevelop.txt')) return true;
+    return shouldIncludeGdjsRuntimePath(file);
+  });
+  if (releaseDir) {
+    // The exporter reads this as template text. Hosted release assets cannot be HTML pages.
+    renameSync(path.join(runtimeDir, 'index.html'), path.join(runtimeDir, 'index.html.txt'));
+  }
   const fileCount = ideCopy.fileCount + gdjsCopy.fileCount;
   const totalBytes = ideCopy.totalBytes + gdjsCopy.totalBytes;
   // Remove intermediate CRA build dir so only canonical dist/renderer & dist-web remain.
@@ -646,17 +673,7 @@ async function runBuild(target) {
     `[nimi-gdevelop] Emitted ${outDir}: ${fileCount} files (${gdjsCopy.fileCount} GDJS Runtime), ${sizeMiB} MiB unpacked.`,
   );
 
-  if (target === 'web-release') {
-    const { hostedWebViteConfig, packHostedWeb } = await import(
-      '@nimiplatform/app-tools/web/release'
-    );
-    const manifest = parseAppManifestV2(
-      readFileSync(path.join(repoRoot, 'nimi.app.yaml'), 'utf8'),
-    );
-    const releaseConfig = hostedWebViteConfig(manifest, env, 'same-origin-cookie', {
-      root: repoRoot,
-      outDir,
-    });
+  if (releaseConfig) {
     const emitted = [];
     releaseConfig.plugins[0].generateBundle.call({
       emitFile(file) {

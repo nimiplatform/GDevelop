@@ -1,5 +1,6 @@
 // @flow
 import Window from '../Utils/Window';
+import { editorAssetPath, hostedAssetRoot } from '../Utils/EditorAssetPath';
 import { getIDEVersionWithHash } from '../Version';
 
 type FileSet =
@@ -42,7 +43,7 @@ export type TextFileDescriptor = {| text: string, filePath: string |};
 const getBundledGdjsRoot = (): ?string => {
   if (typeof window === 'undefined' || !window.location) return null;
   try {
-    return new URL('./GDJS', window.location.href).href.replace(/\/$/, '');
+    return new URL(editorAssetPath('./GDJS'), window.location.href).href.replace(/\/$/, '');
   } catch (error) {
     return null;
   }
@@ -50,7 +51,8 @@ const getBundledGdjsRoot = (): ?string => {
 
 const downloadFilesFromRoot = (
   gdjsRoot: string,
-  fileSet: FileSet
+  fileSet: FileSet,
+  hostedTemplate: boolean = false
 ): Promise<{|
   gdjsRoot: string,
   filesContent: Array<TextFileDescriptor>,
@@ -59,12 +61,16 @@ const downloadFilesFromRoot = (
     filesToDownload[fileSet].map(relativeFilePath => {
       const url = gdjsRoot + relativeFilePath;
 
-      // Don't do any caching, rely on the browser cache only.
-      return fetch(url).then(response => {
+      // Keep the virtual index.html filename expected by the GDJS exporter.
+      const assetUrl =
+        hostedTemplate && relativeFilePath === '/Runtime/index.html'
+          ? url + '.txt'
+          : url;
+      return fetch(assetUrl).then(response => {
         if (!response.ok) {
-          console.error(`Error while downloading "${url}"`, response);
+          console.error(`Error while downloading "${assetUrl}"`, response);
           throw new Error(
-            `Error while downloading "${url}" (status: ${response.status})`
+            `Error while downloading "${assetUrl}" (status: ${response.status})`
           );
         }
         return response.text().then(text => ({
@@ -92,7 +98,7 @@ export const findGDJS = (
   const cdnGdjsRoot = `https://resources.gdevelop-app.com/GDJS-${getIDEVersionWithHash()}`;
 
   if (bundledGdjsRoot) {
-    return downloadFilesFromRoot(bundledGdjsRoot, fileSet).catch(error => {
+    return downloadFilesFromRoot(bundledGdjsRoot, fileSet, Boolean(hostedAssetRoot)).catch(error => {
       if (fileSet === 'preview') {
         throw error;
       }

@@ -1,6 +1,6 @@
 {
   "name": "gdevelop-nimi-app",
-  "version": "5.6.289",
+  "version": "5.6.290",
   "description": "GDevelop 5 — open-source no-code 2D/3D game and interactive story engine adapted for Nimi.",
   "private": true,
   "license": "MIT",
@@ -23,13 +23,13 @@
     "pack": "nimi-app pack"
   },
   "dependencies": {
-    "@nimiplatform/sdk": "^0.27.0",
-    "@nimiplatform/app-shell": "^0.27.0"
+    "@nimiplatform/sdk": "^0.27.1",
+    "@nimiplatform/app-shell": "^0.28.0"
   },
   "devDependencies": {
     "jsdom": "^26.1.0",
     "vitest": "^3.2.4",
-    "@nimiplatform/app-tools": "^0.18.0",
+    "@nimiplatform/app-tools": "^0.18.1",
     "@nimiplatform/nimi-coding": "^0.7.1"
   },
   "packageManager": "pnpm@10.34.9"

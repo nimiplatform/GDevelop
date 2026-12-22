@@ -702,7 +702,7 @@ describe('Nimi PC storage contract (not-found, JSON normalization, asset offload
     unsub();
   });
 
-  it('handles @nimiplatform/app-shell 0.27 scope-change signed-out, transient-disconnect, and cross-account viewKey cleanup', () => {
+  it('handles @nimiplatform/App Shell 0.28 scope-change signed-out, transient-disconnect, and cross-account viewKey cleanup', () => {
     const target = new EventTarget();
     const onAbortInFlight = vi.fn();
     const onClearPrivateCache = vi.fn();
@@ -785,40 +785,44 @@ describe('Nimi PC storage contract (not-found, JSON normalization, asset offload
     unsub();
   });
 
-  it('enforces @nimiplatform/app-shell 0.27 viewKey precedence without leaking stale webView or identity keys', () => {
+  it('enforces @nimiplatform/App Shell 0.28 viewKey precedence without leaking stale view or identity keys', () => {
     const scope1 = { viewKey: 'connection-1' };
     const scope2 = { viewKey: 'connection-2' };
 
     const hostedWebShell = {
       scope: scope1,
       snapshot: {
+        webView: null,
+        pendingRevocation: false,
         identity: { status: 'signed-in', viewKey: 'identity-1' },
         runtime: { status: 'connected', scope: scope1 },
-        webView: { viewKey: 'web-1-1', scope: scope1 },
+        view: { viewKey: 'web-1-1', scope: scope1 },
         busy: 'none',
         issue: null,
-        pendingRevocation: false,
+        revoked: false,
       },
     };
 
-    // Prefers explicitViewKey, then matching snapshot.webView.viewKey over scope.viewKey.
+    // Prefers explicitViewKey, then matching snapshot.view.viewKey over scope.viewKey.
     expect(readShellViewKey(hostedWebShell, 'web-explicit', scope1)).toBe('web-explicit');
     expect(readShellViewKey(hostedWebShell)).toBe('web-1-1');
     expect(readShellViewKey(hostedWebShell, undefined, scope1)).toBe('web-1-1');
 
-    // Stale retained webView from another account/scope MUST NOT bleed into a new live scope.
+    // Stale retained view from another account/scope MUST NOT bleed into a new live scope.
     expect(readShellViewKey(hostedWebShell, undefined, scope2)).toBe('connection-2');
 
-    // Desktop host (webView === null) falls back to scope.viewKey and NEVER identity.viewKey.
+    // Desktop uses scope.viewKey and NEVER identity.viewKey.
     const desktopConnectedShell = {
       scope: scope1,
       snapshot: {
+        webView: null,
+        pendingRevocation: false,
         identity: { status: 'signed-in', viewKey: 'identity-1' },
         runtime: { status: 'connected', scope: scope1 },
-        webView: null,
+        view: { viewKey: scope1.viewKey, scope: scope1 },
         busy: 'none',
         issue: null,
-        pendingRevocation: false,
+        revoked: false,
       },
     };
     expect(readShellViewKey(desktopConnectedShell)).toBe('connection-1');
@@ -826,12 +830,14 @@ describe('Nimi PC storage contract (not-found, JSON normalization, asset offload
     const desktopDisconnectedShell = {
       scope: null,
       snapshot: {
+        webView: null,
+        pendingRevocation: false,
         identity: { status: 'signed-in', viewKey: 'identity-1' },
         runtime: { status: 'disconnected' },
-        webView: null,
+        view: null,
         busy: 'none',
         issue: null,
-        pendingRevocation: false,
+        revoked: false,
       },
     };
     expect(readShellViewKey(desktopDisconnectedShell)).toBeNull();
@@ -842,12 +848,14 @@ describe('Nimi PC storage contract (not-found, JSON normalization, asset offload
     const target = new EventTarget();
     target.scope = scope1;
     target.snapshot = {
+      webView: null,
+      pendingRevocation: false,
       identity: { status: 'signed-in', viewKey: 'identity-1' },
       runtime: { status: 'connected', scope: scope1 },
-      webView: { viewKey: 'web-1-1', scope: scope1 },
+      view: { viewKey: 'web-1-1', scope: scope1 },
       busy: 'none',
       issue: null,
-      pendingRevocation: false,
+      revoked: false,
     };
 
     const onAbortInFlight = vi.fn();
@@ -862,12 +870,14 @@ describe('Nimi PC storage contract (not-found, JSON normalization, asset offload
     // Retained transient-disconnect (web-1-1) aborts in-flight calls with ZERO false clears.
     target.scope = null;
     target.snapshot = {
+      webView: null,
+      pendingRevocation: false,
       identity: { status: 'signed-in', viewKey: 'identity-1' },
       runtime: { status: 'recovering' },
-      webView: { viewKey: 'web-1-1', scope: null },
+      view: { viewKey: 'web-1-1', scope: null },
       busy: 'none',
       issue: null,
-      pendingRevocation: false,
+      revoked: false,
     };
     target.dispatchEvent(
       new CustomEvent('nimi:disconnected', { detail: { manual: false, retained: true } }),
@@ -889,16 +899,18 @@ describe('Nimi PC storage contract (not-found, JSON normalization, asset offload
     expect(onClearPrivateCache).not.toHaveBeenCalled();
 
     // Same-view reconnect with a new connection scope (connection-2) under web-1-1:
-    // ZERO false clearPrivateCache(), even if detail.viewKey is omitted and resolved via snapshot.webView.
+    // ZERO false clearPrivateCache(), even if detail.viewKey is omitted and resolved via snapshot.view.
     const scope2 = { viewKey: 'connection-2' };
     target.scope = scope2;
     target.snapshot = {
+      webView: null,
+      pendingRevocation: false,
       identity: { status: 'signed-in', viewKey: 'identity-1' },
       runtime: { status: 'connected', scope: scope2 },
-      webView: { viewKey: 'web-1-1', scope: scope2 },
+      view: { viewKey: 'web-1-1', scope: scope2 },
       busy: 'none',
       issue: null,
-      pendingRevocation: false,
+      revoked: false,
     };
     target.dispatchEvent(
       new CustomEvent('nimi:scope-change', {
@@ -918,12 +930,14 @@ describe('Nimi PC storage contract (not-found, JSON normalization, asset offload
     const scope3 = { viewKey: 'connection-3' };
     target.scope = scope3;
     target.snapshot = {
+      webView: null,
+      pendingRevocation: false,
       identity: { status: 'signed-in', viewKey: 'identity-2' },
       runtime: { status: 'connected', scope: scope3 },
-      webView: { viewKey: 'web-2-1', scope: scope3 },
+      view: { viewKey: 'web-2-1', scope: scope3 },
       busy: 'none',
       issue: null,
-      pendingRevocation: false,
+      revoked: false,
     };
     target.dispatchEvent(
       new CustomEvent('nimi:scope-change', {
@@ -944,16 +958,18 @@ describe('Nimi PC storage contract (not-found, JSON normalization, asset offload
     unsub();
   });
 
-  it('keeps Desktop (webView: null) connect and same-tick nimi:state-change consistent without spurious clears', () => {
+  it('keeps Desktop (scope-backed view) connect and same-tick nimi:state-change consistent without spurious clears', () => {
     const target = new EventTarget();
     target.scope = null;
     target.snapshot = {
+      webView: null,
+      pendingRevocation: false,
       identity: { status: 'checking' },
       runtime: { status: 'disconnected' },
-      webView: null,
+      view: null,
       busy: 'none',
       issue: null,
-      pendingRevocation: false,
+      revoked: false,
     };
 
     const onAbortInFlight = vi.fn();
@@ -964,30 +980,34 @@ describe('Nimi PC storage contract (not-found, JSON normalization, asset offload
       { getShellFn: () => target, skipWait: true },
     );
 
-    // Pre-connect identity state-change (identity-1, webView: null) must not seed lastViewKey with identity-1.
+    // Pre-connect identity state-change (identity-1, view: null) must not seed lastViewKey with identity-1.
     target.snapshot = {
+      webView: null,
+      pendingRevocation: false,
       identity: { status: 'signed-in', viewKey: 'identity-1' },
       runtime: { status: 'connecting' },
-      webView: null,
+      view: null,
       busy: 'none',
       issue: null,
-      pendingRevocation: false,
+      revoked: false,
     };
     target.dispatchEvent(
       new CustomEvent('nimi:state-change', { detail: { snapshot: target.snapshot } }),
     );
     expect(onClearPrivateCache).not.toHaveBeenCalled();
 
-    // (c) Desktop connect (connection-1, webView: null) + same-tick nimi:state-change (identity-1).
+    // (c) Desktop connect (connection-1, view: null) + same-tick nimi:state-change (identity-1).
     const scope1 = { viewKey: 'connection-1' };
     target.scope = scope1;
     target.snapshot = {
+      webView: null,
+      pendingRevocation: false,
       identity: { status: 'signed-in', viewKey: 'identity-1' },
       runtime: { status: 'connected', scope: scope1 },
-      webView: null,
+      view: { viewKey: scope1.viewKey, scope: scope1 },
       busy: 'none',
       issue: null,
-      pendingRevocation: false,
+      revoked: false,
     };
     target.dispatchEvent(
       new CustomEvent('nimi:scope-change', {
@@ -1008,18 +1028,20 @@ describe('Nimi PC storage contract (not-found, JSON normalization, asset offload
     unsub();
   });
 
-  it('reconciles nimi:state-change-only explicit signed-out after manual-disconnect and revocation while keeping pendingRevocation locked', () => {
+  it('reconciles nimi:state-change-only explicit signed-out after manual-disconnect and revocation while keeping revoked locked', () => {
     // (d1) manual-disconnect -> nimi:state-change-only explicit signed-out
     const manualTarget = new EventTarget();
     const scope1 = { viewKey: 'connection-1' };
     manualTarget.scope = scope1;
     manualTarget.snapshot = {
+      webView: null,
+      pendingRevocation: false,
       identity: { status: 'signed-in', viewKey: 'identity-1' },
       runtime: { status: 'connected', scope: scope1 },
-      webView: { viewKey: 'web-1-1', scope: scope1 },
+      view: { viewKey: 'web-1-1', scope: scope1 },
       busy: 'none',
       issue: null,
-      pendingRevocation: false,
+      revoked: false,
     };
 
     const manualAbort = vi.fn();
@@ -1035,15 +1057,17 @@ describe('Nimi PC storage contract (not-found, JSON normalization, asset offload
       { getShellFn: () => manualTarget, skipWait: true },
     );
 
-    // Manual disconnect drops scope & webView while identity remains signed-in.
+    // Manual disconnect drops scope & view while identity remains signed-in.
     manualTarget.scope = null;
     manualTarget.snapshot = {
+      webView: null,
+      pendingRevocation: false,
       identity: { status: 'signed-in', viewKey: 'identity-1' },
       runtime: { status: 'disconnected', reason: 'manual-disconnect' },
-      webView: null,
+      view: null,
       busy: 'none',
       issue: null,
-      pendingRevocation: false,
+      revoked: false,
     };
     manualTarget.dispatchEvent(
       new CustomEvent('nimi:scope-change', {
@@ -1066,12 +1090,14 @@ describe('Nimi PC storage contract (not-found, JSON normalization, asset offload
 
     // Explicit sign-out fires ONLY nimi:state-change (scope/viewKey are already null).
     manualTarget.snapshot = {
+      webView: null,
+      pendingRevocation: false,
       identity: { status: 'signed-out' },
       runtime: { status: 'disconnected', reason: 'signed-out' },
-      webView: null,
+      view: null,
       busy: 'sign-out',
       issue: null,
-      pendingRevocation: false,
+      revoked: false,
     };
     manualTarget.dispatchEvent(
       new CustomEvent('nimi:state-change', { detail: { snapshot: manualTarget.snapshot } }),
@@ -1089,16 +1115,18 @@ describe('Nimi PC storage contract (not-found, JSON normalization, asset offload
     expect(manualClear).toHaveBeenCalledTimes(2);
     unsubManual();
 
-    // (d2) revoked -> pendingRevocation: true / revocation reasonCode staying locked -> clean explicit signed-out
+    // (d2) revoked -> revoked: true / revocation reasonCode staying locked -> clean explicit signed-out
     const revokedTarget = new EventTarget();
     revokedTarget.scope = scope1;
     revokedTarget.snapshot = {
+      webView: null,
+      pendingRevocation: false,
       identity: { status: 'signed-in', viewKey: 'identity-1' },
       runtime: { status: 'connected', scope: scope1 },
-      webView: { viewKey: 'web-1-1', scope: scope1 },
+      view: { viewKey: 'web-1-1', scope: scope1 },
       busy: 'none',
       issue: null,
-      pendingRevocation: false,
+      revoked: false,
     };
 
     const revokedAbort = vi.fn();
@@ -1117,16 +1145,18 @@ describe('Nimi PC storage contract (not-found, JSON normalization, asset offload
     // Revocation event + same-tick scope-change(revoked) + state-change(revocation reasonCode).
     revokedTarget.scope = null;
     revokedTarget.snapshot = {
+      webView: null,
+      pendingRevocation: false,
       identity: { status: 'signed-in', viewKey: 'identity-1' },
       runtime: { status: 'unavailable' },
-      webView: null,
+      view: null,
       busy: 'none',
       issue: {
         area: 'runtime',
         reasonCode: 'RUNTIME_CLIENT_SOURCE_PAUSED',
         message: 'App access paused',
       },
-      pendingRevocation: false,
+      revoked: true,
     };
     revokedTarget.dispatchEvent(
       new CustomEvent('nimi:revoked', {
@@ -1144,14 +1174,16 @@ describe('Nimi PC storage contract (not-found, JSON normalization, asset offload
     expect(revocationStates).toEqual([true]);
     expect(revokedClear).toHaveBeenCalledTimes(1);
 
-    // Same-tick explicit signed-out with pendingRevocation: true MUST remain locked (revoked = true).
+    // Same-tick explicit signed-out with revoked: true MUST remain locked (revoked = true).
     revokedTarget.snapshot = {
+      webView: null,
+      pendingRevocation: false,
       identity: { status: 'signed-out' },
       runtime: { status: 'disconnected', reason: 'signed-out' },
-      webView: null,
+      view: null,
       busy: 'none',
       issue: null,
-      pendingRevocation: true,
+      revoked: true,
     };
     revokedTarget.dispatchEvent(
       new CustomEvent('nimi:state-change', { detail: { snapshot: revokedTarget.snapshot } }),
@@ -1161,16 +1193,18 @@ describe('Nimi PC storage contract (not-found, JSON normalization, asset offload
 
     // Same-tick explicit signed-out with a revocation reasonCode MUST also remain locked.
     revokedTarget.snapshot = {
+      webView: null,
+      pendingRevocation: false,
       identity: { status: 'signed-out' },
       runtime: { status: 'disconnected', reason: 'signed-out' },
-      webView: null,
+      view: null,
       busy: 'none',
       issue: {
         area: 'identity',
         reasonCode: 'RUNTIME_CLIENT_CONTEXT_INVALID',
         message: 'Session invalid',
       },
-      pendingRevocation: false,
+      revoked: true,
     };
     revokedTarget.dispatchEvent(
       new CustomEvent('nimi:state-change', { detail: { snapshot: revokedTarget.snapshot } }),
@@ -1180,12 +1214,14 @@ describe('Nimi PC storage contract (not-found, JSON normalization, asset offload
 
     // Non-explicit signed-out (missing runtime.reason='signed-out') MUST NOT clear revocation lock.
     revokedTarget.snapshot = {
+      webView: null,
+      pendingRevocation: false,
       identity: { status: 'signed-out' },
       runtime: { status: 'disconnected' },
-      webView: null,
+      view: null,
       busy: 'none',
       issue: null,
-      pendingRevocation: false,
+      revoked: false,
     };
     revokedTarget.dispatchEvent(
       new CustomEvent('nimi:state-change', { detail: { snapshot: revokedTarget.snapshot } }),
@@ -1195,12 +1231,14 @@ describe('Nimi PC storage contract (not-found, JSON normalization, asset offload
 
     // Clean nimi:state-change-only explicit signed-out clears revocation lock and private cache cleanly.
     revokedTarget.snapshot = {
+      webView: null,
+      pendingRevocation: false,
       identity: { status: 'signed-out' },
       runtime: { status: 'disconnected', reason: 'signed-out' },
-      webView: null,
+      view: null,
       busy: 'none',
       issue: null,
-      pendingRevocation: false,
+      revoked: false,
     };
     revokedTarget.dispatchEvent(
       new CustomEvent('nimi:state-change', { detail: { snapshot: revokedTarget.snapshot } }),
@@ -1217,12 +1255,14 @@ describe('Nimi PC storage contract (not-found, JSON normalization, asset offload
     // Unsubscribe removes nimi:state-change cleanly.
     unsubRevoked();
     revokedTarget.snapshot = {
+      webView: null,
+      pendingRevocation: false,
       identity: { status: 'signed-out' },
       runtime: { status: 'disconnected', reason: 'signed-out' },
-      webView: null,
+      view: null,
       busy: 'none',
       issue: null,
-      pendingRevocation: true,
+      revoked: true,
     };
     revokedTarget.dispatchEvent(
       new CustomEvent('nimi:state-change', { detail: { snapshot: revokedTarget.snapshot } }),
@@ -1230,18 +1270,20 @@ describe('Nimi PC storage contract (not-found, JSON normalization, asset offload
     expect(revocationStates).toEqual([true, false]);
     expect(revokedClear).toHaveBeenCalledTimes(2);
 
-    // (d3) Same-tick pendingRevocation: true directly on nimi:state-change alongside
+    // (d3) Same-tick revoked: true directly on nimi:state-change alongside
     // runtime.reason='signed-out' (without prior nimi:revoked) enters revoked lock and
-    // unlocks only once pendingRevocation clears.
+    // unlocks only once revoked clears.
     const sameTickTarget = new EventTarget();
     sameTickTarget.scope = scope1;
     sameTickTarget.snapshot = {
+      webView: null,
+      pendingRevocation: false,
       identity: { status: 'signed-in', viewKey: 'identity-1' },
       runtime: { status: 'connected', scope: scope1 },
-      webView: { viewKey: 'web-1-1', scope: scope1 },
+      view: { viewKey: 'web-1-1', scope: scope1 },
       busy: 'none',
       issue: null,
-      pendingRevocation: false,
+      revoked: false,
     };
     const sameTickRevocation = [];
     const sameTickClear = vi.fn();
@@ -1255,12 +1297,14 @@ describe('Nimi PC storage contract (not-found, JSON normalization, asset offload
 
     sameTickTarget.scope = null;
     sameTickTarget.snapshot = {
+      webView: null,
+      pendingRevocation: false,
       identity: { status: 'signed-out' },
       runtime: { status: 'disconnected', reason: 'signed-out' },
-      webView: null,
+      view: null,
       busy: 'none',
       issue: null,
-      pendingRevocation: true,
+      revoked: true,
     };
     sameTickTarget.dispatchEvent(
       new CustomEvent('nimi:state-change', { detail: { snapshot: sameTickTarget.snapshot } }),
@@ -1270,7 +1314,7 @@ describe('Nimi PC storage contract (not-found, JSON normalization, asset offload
 
     sameTickTarget.snapshot = {
       ...sameTickTarget.snapshot,
-      pendingRevocation: false,
+      revoked: false,
     };
     sameTickTarget.dispatchEvent(
       new CustomEvent('nimi:state-change', { detail: { snapshot: sameTickTarget.snapshot } }),

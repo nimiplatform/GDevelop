@@ -45,16 +45,6 @@ const CLEARING_SCOPE_REASONS = new Set([
   'session-changed',
 ]);
 
-// Canonical revocation / pause reason codes from @nimiplatform/app-shell 0.27+.
-const REVOCATION_REASON_CODES = new Set([
-  'RUNTIME_CLIENT_SOURCE_PAUSED',
-  'RUNTIME_CLIENT_NOT_ADMITTED',
-  'SOURCE_NOT_ALLOWED',
-  'RUNTIME_CLIENT_CONTEXT_INVALID',
-  'PRIMARY_RUNTIME_BINDING_CHANGED',
-  'RUNTIME_CLIENT_SOURCE_CHANGED',
-]);
-
 function readNonEmptyViewKey(value) {
   return typeof value === 'string' && value.length > 0 ? value : null;
 }
@@ -67,15 +57,8 @@ function scopesMatch(a, b) {
   return Boolean(keyA && keyB && keyA === keyB);
 }
 
-function isRevocationReasonCode(reasonCode) {
-  return typeof reasonCode === 'string' && REVOCATION_REASON_CODES.has(reasonCode);
-}
-
 function isSnapshotRevoked(snapshot) {
-  if (!snapshot || typeof snapshot !== 'object') return false;
-  if (snapshot.pendingRevocation === true) return true;
-  const reasonCode = snapshot.issue && snapshot.issue.reasonCode;
-  return isRevocationReasonCode(reasonCode);
+  return snapshot?.revoked === true;
 }
 
 function isSnapshotExplicitSignedOut(snapshot) {
@@ -98,8 +81,8 @@ function readSnapshotScope(snapshot) {
   if (snapshot.runtime && snapshot.runtime.status === 'connected' && snapshot.runtime.scope) {
     return snapshot.runtime.scope;
   }
-  if (snapshot.webView && snapshot.webView.scope) {
-    return snapshot.webView.scope;
+  if (snapshot.view && snapshot.view.scope) {
+    return snapshot.view.scope;
   }
   return null;
 }
@@ -110,7 +93,7 @@ function readViewKeyFromSnapshot(snapshot, explicitViewKey, scopeOverride) {
     return explicit;
   }
   const scope = scopeOverride !== undefined ? scopeOverride : readSnapshotScope(snapshot);
-  const webView = snapshot && snapshot.webView ? snapshot.webView : null;
+  const webView = snapshot && snapshot.view ? snapshot.view : null;
   const webViewKey = readNonEmptyViewKey(webView && webView.viewKey);
   const webViewScope = webView && webView.scope ? webView.scope : null;
   // Enforce @nimiplatform/app-shell 0.27+ precedence:
@@ -143,21 +126,6 @@ export function readShellViewKey(shell, explicitViewKey, scopeOverride) {
   }
 }
 
-/**
- * Subscribes to shell revocation, disconnect, scope-change, and state-change
- * lifecycle events (@nimiplatform/app-shell 0.27+).
- * IMPORTANT:
- * - Transient disconnects (`retained: true` or `reason: 'transient-disconnect'`)
- *   abort in-flight calls but MUST NOT clear private caches or user work.
- * - Explicit sign-out (`nimi:scope-change` with `reason: 'signed-out', retained: false`,
- *   or `nimi:state-change`-only explicit sign-out after `manual-disconnect` / `revoked`),
- *   revocation (`nimi:revoked`, `reason: 'revoked'`, `pendingRevocation: true`, or
- *   revocation reason codes), manual disconnect (`retained: false`), session change,
- *   and cross-account `viewKey` switches MUST abort in-flight calls and clear private
- *   account caches.
- * - `snapshot.pendingRevocation` and revocation reason codes are evaluated BEFORE
- *   explicit `signed-out` so a same-tick revocation stays locked (`revoked = true`).
- */
 export function subscribeNimiSessionLifecycle(handlers, options = {}) {
   let cancelled = false;
   let cleanup = () => {};
@@ -328,7 +296,7 @@ export function subscribeNimiSessionLifecycle(handlers, options = {}) {
       const identityStatus = readIdentityStatus(snapshot);
       lastIdentityStatus = identityStatus;
 
-      // 1. Check pendingRevocation and @nimiplatform/app-shell revocation reason codes
+      // A revoked session takes precedence over connection and sign-out events.
       //    BEFORE explicit signed-out so a same-tick revocation stays locked.
       if (isSnapshotRevoked(snapshot)) {
         const alreadyRevoked = revoked;

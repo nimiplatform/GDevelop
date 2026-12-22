@@ -1,4 +1,5 @@
 // @flow
+import { editorAssetPath } from '../Utils/EditorAssetPath';
 import * as React from 'react';
 import PlaceholderLoader from '../UI/PlaceholderLoader';
 import {
@@ -74,7 +75,7 @@ const loadMonacoInWindow = (targetWindow: any, doc: Document): Promise<any> => {
     targetWindow.process = undefined;
 
     const script = doc.createElement('script');
-    script.src = 'external/monaco-editor-min/vs/loader.js';
+    script.src = editorAssetPath('external/monaco-editor-min/vs/loader.js');
     script.onload = () => {
       const amdRequire = targetWindow.require;
       if (!amdRequire || !amdRequire.config) {
@@ -95,7 +96,7 @@ const loadMonacoInWindow = (targetWindow: any, doc: Document): Promise<any> => {
       if (savedGlobals.process) targetWindow.process = savedGlobals.process;
 
       amdRequire.config({
-        paths: { vs: 'external/monaco-editor-min/vs' },
+        paths: { vs: editorAssetPath('external/monaco-editor-min/vs') },
       });
 
       amdRequire(['vs/editor/editor.main'], monaco => {
