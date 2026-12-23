@@ -11,6 +11,7 @@ on:
   push:
     branches:
       - "**"
+      - "!nimi"
     tags-ignore:
       - "**" # Don't run on new tags
   # Comment the links to the Storybook on new pull requests (without rebuilding it),
