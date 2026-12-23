@@ -11,6 +11,7 @@ on:
 
 jobs:
   dispatch-event:
+    if: github.repository != 'nimiplatform/GDevelop'
     runs-on: ubuntu-latest
     steps:
       - name: Repository Dispatch
