@@ -14,6 +14,7 @@ import { type GamesDashboardOrderBy } from '../../GameDashboard/GamesList';
 import optionalRequire from '../../Utils/OptionalRequire';
 import { findDefaultFolder } from '../../ProjectsStorage/LocalFileStorageProvider/LocalPathFinder';
 import { isWebGL2Supported } from '../../Utils/WebGL';
+import { isInstalledNimiApp } from '../../Utils/EditorAssetPath';
 
 const electron = optionalRequire('electron');
 const remote = optionalRequire('@electron/remote');
@@ -442,7 +443,7 @@ export const initialPreferences = {
     autoOpenMostRecentProject: true,
     hasProjectOpened: false,
     userShortcutMap: {},
-    newObjectDialogDefaultTab: ((electron
+    newObjectDialogDefaultTab: ((electron || isInstalledNimiApp
       ? 'new-object'
       : 'asset-store'): string),
     // Show the effects of the store first, as they are not otherwise visible.

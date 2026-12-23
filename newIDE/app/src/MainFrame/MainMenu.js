@@ -14,7 +14,7 @@ import {
 import { getElectronAccelerator } from '../KeyboardShortcuts';
 import { isMacLike } from '../Utils/Platform';
 import Window from '../Utils/Window';
-import { hostedAssetRoot } from '../Utils/EditorAssetPath';
+import { hostedAssetRoot, isInstalledNimiApp } from '../Utils/EditorAssetPath';
 import optionalRequire from '../Utils/OptionalRequire';
 const electron = optionalRequire('electron');
 
@@ -242,7 +242,9 @@ export const buildMainMenuDeclarativeTemplate = ({
         label: i18n._(t`Show Home`),
         onClickSendEvent: 'main-menu-open-home-page',
       },
-      hostedAssetRoot
+      isInstalledNimiApp
+        ? { label: i18n._(t`Open Debugger`), enabled: false }
+        : hostedAssetRoot
         ? { label: i18n._(t`Debugger (desktop only)`), enabled: false }
         : {
             label: i18n._(t`Open Debugger`),

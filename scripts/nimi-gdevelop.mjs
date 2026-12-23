@@ -1,4 +1,5 @@
 import { spawn, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import {
   copyFileSync,
   existsSync,
@@ -80,6 +81,38 @@ function runNodeScriptSync(scriptPath, args, cwd, env) {
   }
 }
 
+// These upstream files match the published Nimi 5.6.291 desktop package.
+// Keep the editor bindings and WebAssembly together, away from the developer's
+// public/ files and the upstream importer's moving branch fallback.
+async function loadPackagedLibGD() {
+  const revision = 'b70949e543596da860449ad2b1f9ea46fc383714';
+  const checksums = {
+    'libGD.js': '433e908b3ee0866927d8137d16c3bcf40088b78dc2ba578587e9b29e7af7fcf6',
+    'libGD.wasm': 'c5e21fe236bc82f78cb522907b4b83d5521fabbbb6e21fac745b81f71a6fe798',
+  };
+  const cache = path.join(repoRoot, '.nimi', 'local', 'libGD', revision);
+  mkdirSync(cache, { recursive: true });
+  for (const [name, expected] of Object.entries(checksums)) {
+    const file = path.join(cache, name);
+    const cached = existsSync(file);
+    let bytes;
+    if (cached) {
+      bytes = readFileSync(file);
+    } else {
+      const response = await fetch(
+        `https://s3.amazonaws.com/gdevelop-gdevelop.js/master/commit/${revision}/${name}`,
+      );
+      if (!response.ok) throw new Error(`Cannot download ${name} (${response.status})`);
+      bytes = Buffer.from(await response.arrayBuffer());
+    }
+    if (createHash('sha256').update(bytes).digest('hex') !== expected) {
+      throw new Error(`Unexpected SHA-256 for ${name} at ${revision}`);
+    }
+    if (!cached) writeFileSync(file, bytes);
+  }
+  return Object.keys(checksums).map(name => path.join(cache, name));
+}
+
 function ensureGDevelopResources(env) {
   const versionMetaPath = path.join(ideRoot, 'src', 'Version', 'VersionMetadata.js');
   if (!existsSync(versionMetaPath)) {
@@ -106,18 +139,6 @@ function ensureGDevelopResources(env) {
       path.join(ideScriptsDir, 'build-theme-resources.js'),
       [],
       ideRoot,
-      env,
-    );
-  }
-
-  const libGdJsPath = path.join(ideRoot, 'public', 'libGD.js');
-  const libGdWasmPath = path.join(ideRoot, 'public', 'libGD.wasm');
-  if (!existsSync(libGdJsPath) || !existsSync(libGdWasmPath)) {
-    console.log('[nimi-gdevelop] Importing prebuilt libGD.js + libGD.wasm...');
-    runNodeScriptSync(
-      path.join(ideScriptsDir, 'import-libGD.js'),
-      [],
-      ideScriptsDir,
       env,
     );
   }
@@ -388,6 +409,17 @@ async function runDevProxy(isWebCarrier) {
     FAST_REFRESH: 'false',
     ...(isWebCarrier ? { NIMI_APP_CARRIER: 'web' } : {}),
   };
+  const libGdJsPath = path.join(ideRoot, 'public', 'libGD.js');
+  const libGdWasmPath = path.join(ideRoot, 'public', 'libGD.wasm');
+  if (!existsSync(libGdJsPath) || !existsSync(libGdWasmPath)) {
+    console.log('[nimi-gdevelop] Importing prebuilt libGD.js + libGD.wasm...');
+    runNodeScriptSync(
+      path.join(ideScriptsDir, 'import-libGD.js'),
+      [],
+      ideScriptsDir,
+      baseEnv,
+    );
+  }
   ensureGDevelopResources(baseEnv);
 
   const manifest = parseAppManifestV2(
@@ -634,11 +666,15 @@ async function runBuild(target) {
     : null;
   const releaseDir = releaseConfig ? path.posix.dirname(releaseConfig.build.assetsDir) : '';
   if (releaseDir) env.PUBLIC_URL = '/' + releaseDir;
+  const libGdFiles = await loadPackagedLibGD();
   ensureGDevelopResources(env);
 
   const buildScript = resolveRewiredScript('build');
   console.log(`[nimi-gdevelop] Building GDevelop IDE (${target})...`);
   runNodeScriptSync(buildScript, [], ideRoot, env);
+  for (const source of libGdFiles) {
+    copyFileSync(source, path.join(ideRoot, 'build', path.basename(source)));
+  }
 
   console.log('[nimi-gdevelop] Verifying build output...');
   runNodeScriptSync(path.join(ideScriptsDir, 'check-build-output.js'), [], ideRoot, env);

@@ -1,6 +1,6 @@
 // @flow
 
-import { editorAssetPath, hostedAssetRoot } from './Utils/EditorAssetPath';
+import { editorAssetPath, canConnectToGame } from './Utils/EditorAssetPath';
 import 'element-closest';
 // $FlowFixMe[missing-export]
 import React, { Component, type Element } from 'react';
@@ -108,8 +108,8 @@ class Bootstrapper extends Component<{}, State> {
         } else {
           Promise.all([
             import(/* webpackChunkName: "browser-app" */ './BrowserApp'),
-            // Use Pixi's prewritten shader uniform synchronizer under Hosted Web CSP.
-            hostedAssetRoot && import('@pixi/unsafe-eval'),
+            // Both Nimi release environments require Pixi's prewritten shader code.
+            !canConnectToGame && import('@pixi/unsafe-eval'),
           ])
             .then(([module]) =>
               this.setState({

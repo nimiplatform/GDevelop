@@ -13,7 +13,7 @@ import {
   enumerateGameplayTests,
 } from '../ProjectManager/EnumerateProjectItems';
 import { type FileMetadata } from '../ProjectsStorage';
-import { hostedAssetRoot } from '../Utils/EditorAssetPath';
+import { canConnectToGame, isInstalledNimiApp } from '../Utils/EditorAssetPath';
 
 type Item =
   | gdLayout
@@ -105,7 +105,7 @@ const useMainFrameCommands = (handlers: CommandHandlers) => {
 
   useCommand(
     'LAUNCH_DEBUG_PREVIEW',
-    !hostedAssetRoot && handlers.previewEnabled && handlers.allowNetworkPreview,
+    canConnectToGame && handlers.previewEnabled && handlers.allowNetworkPreview,
     {
       handler: handlers.onLaunchDebugPreview,
     }
@@ -121,7 +121,7 @@ const useMainFrameCommands = (handlers: CommandHandlers) => {
 
   useCommand(
     'LAUNCH_PREVIEW_WITH_DIAGNOSTIC_REPORT',
-    handlers.previewEnabled && !handlers.hasPreviewsRunning,
+    !isInstalledNimiApp && handlers.previewEnabled && !handlers.hasPreviewsRunning,
     {
       handler: handlers.onLaunchPreviewWithDiagnosticReport,
     }

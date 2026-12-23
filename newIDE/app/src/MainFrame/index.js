@@ -25,7 +25,11 @@ import PurchaseClaimDialog from '../Profile/PurchaseClaimDialog';
 import Window from '../Utils/Window';
 import { markLegacySkyboxes } from '../Utils/LegacySkyboxOrientation';
 import { isWebGL2Supported } from '../Utils/WebGL';
-import { hostedAssetRoot } from '../Utils/EditorAssetPath';
+import {
+  canConnectToGame,
+  hostedAssetRoot,
+  isInstalledNimiApp,
+} from '../Utils/EditorAssetPath';
 import { setInGameEditorRendererCreationFailed } from '../EmbeddedGame/InGameEditorAvailability';
 import { showErrorBox } from '../UI/Messages/MessageBox';
 import EditorTabsPane, {
@@ -321,6 +325,7 @@ import { ProjectScopedContainersAccessor } from '../InstructionOrExpression/Even
 import { useAutomatedRegularInGameEditorRestart } from '../EmbeddedGame/UseAutomatedRegularInGameEditorRestart';
 import isUserTyping from '../KeyboardShortcuts/IsUserTyping';
 import NimiProjectHostContext from '../Nimi/NimiProjectHostContext';
+import InstalledPreviewDialog from '../Nimi/InstalledPreviewDialog';
 
 const electron = optionalRequire('electron');
 const ipcRendererForUpdates = electron ? electron.ipcRenderer : null;
@@ -3332,11 +3337,19 @@ const MainFrame = (props: Props): React.MixedElement => {
     ]
   );
 
-  const launchPreview = addCreateBadgePreHookIfNotClaimed(
-    authenticatedUser,
-    TRIVIAL_FIRST_PREVIEW,
-    _launchPreview
-  );
+  const [showPreviewGuide, setShowPreviewGuide] = React.useState(false);
+  const openPreviewGuide = React.useCallback(async () => {
+    setShowPreviewGuide(true);
+  }, []);
+  // Opening the guide is not a preview. Skip badges, autosave, capture,
+  // diagnostics and project export until a game can actually run.
+  const launchPreview = isInstalledNimiApp
+    ? openPreviewGuide
+    : addCreateBadgePreHookIfNotClaimed(
+        authenticatedUser,
+        TRIVIAL_FIRST_PREVIEW,
+        _launchPreview
+      );
 
   const launchNewPreview = React.useCallback(
     // $FlowFixMe[missing-local-annot]
@@ -6575,7 +6588,13 @@ const MainFrame = (props: Props): React.MixedElement => {
           useCliCommandRunner={useCliCommandRunner}
           options={cliCommandRunnerOptions}
         />
-        {!!renderPreviewLauncher &&
+        {showPreviewGuide && (
+          <InstalledPreviewDialog
+            i18n={i18n}
+            onClose={() => setShowPreviewGuide(false)}
+          />
+        )}
+        {!isInstalledNimiApp && !!renderPreviewLauncher &&
           renderPreviewLauncher(
             {
               crashReportUploadLevel:
@@ -6596,7 +6615,7 @@ const MainFrame = (props: Props): React.MixedElement => {
           key={currentProject ? currentProject.ptr : 0}
           // The embedded editor needs WebGL2 and direct debugger access.
           enabled={
-            !hostedAssetRoot &&
+            canConnectToGame &&
             (gameEditorMode === 'embedded-game' ||
               preferences.getUseRealTime2DEditor()) &&
             isWebGL2Supported()

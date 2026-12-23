@@ -1,5 +1,6 @@
 // @flow
 import { type I18n as I18nType } from '@lingui/core';
+import { I18n } from '@lingui/react';
 import * as React from 'react';
 import { t, Trans } from '@lingui/macro';
 import { LineStackLayout } from '../../UI/Layout';
@@ -8,11 +9,13 @@ import PreviewIcon from '../../UI/CustomSvgIcons/Preview';
 import UpdateIcon from '../../UI/CustomSvgIcons/Update';
 import PublishIcon from '../../UI/CustomSvgIcons/Publish';
 import FlatButtonWithSplitMenu from '../../UI/FlatButtonWithSplitMenu';
+import FlatButton from '../../UI/FlatButton';
 import { useResponsiveWindowSize } from '../../UI/Responsive/ResponsiveWindowMeasurer';
 import ResponsiveRaisedButton from '../../UI/ResponsiveRaisedButton';
 import PreferencesContext from '../../MainFrame/Preferences/PreferencesContext';
 import { useIsGameplayTestRunInProgress } from '../../GameplayTests/GameplayTestRunner';
-import { hostedAssetRoot } from '../../Utils/EditorAssetPath';
+import { hostedAssetRoot, isInstalledNimiApp } from '../../Utils/EditorAssetPath';
+import { selectMessageByLocale } from '../../Utils/i18n/MessageByLocale';
 
 export type PreviewAndShareButtonsProps = {|
   onPreviewWithoutHotReload: (?{ numberOfWindows: number }) => Promise<void>,
@@ -192,27 +195,47 @@ const PreviewAndShareButtons: React.ComponentType<PreviewAndShareButtonsProps> =
 
     return (
       <LineStackLayout noMargin>
-        <FlatButtonWithSplitMenu
-          primary
-          onClick={
-            hasPreviewsRunning ? onHotReloadPreview : onPreviewWithoutHotReload
-          }
-          disabled={!isPreviewEnabled || isGameplayTestRunInProgress}
-          icon={hasPreviewsRunning ? <UpdateIcon /> : <PreviewIcon />}
-          label={
-            !isMobile ? (
-              hasPreviewsRunning ? (
-                <Trans>Update</Trans>
-              ) : (
-                <Trans>Preview</Trans>
-              )
-            ) : null
-          }
-          id="toolbar-preview-button"
-          splitMenuButtonId="toolbar-preview-split-menu-button"
-          // $FlowFixMe[incompatible-type]
-          buildMenuTemplate={previewBuildMenuTemplate}
-        />
+        {isInstalledNimiApp ? (
+          <FlatButton
+            primary
+            id="toolbar-preview-button"
+            leftIcon={<PreviewIcon />}
+            label={
+              <I18n>
+                {({ i18n }) =>
+                  selectMessageByLocale(i18n, {
+                    en: 'Web preview…',
+                    zh: '网页预览…',
+                  })
+                }
+              </I18n>
+            }
+            disabled={!isPreviewEnabled || isGameplayTestRunInProgress}
+            onClick={() => onPreviewWithoutHotReload()}
+          />
+        ) : (
+          <FlatButtonWithSplitMenu
+            primary
+            onClick={
+              hasPreviewsRunning ? onHotReloadPreview : onPreviewWithoutHotReload
+            }
+            disabled={!isPreviewEnabled || isGameplayTestRunInProgress}
+            icon={hasPreviewsRunning ? <UpdateIcon /> : <PreviewIcon />}
+            label={
+              !isMobile ? (
+                hasPreviewsRunning ? (
+                  <Trans>Update</Trans>
+                ) : (
+                  <Trans>Preview</Trans>
+                )
+              ) : null
+            }
+            id="toolbar-preview-button"
+            splitMenuButtonId="toolbar-preview-split-menu-button"
+            // $FlowFixMe[incompatible-type]
+            buildMenuTemplate={previewBuildMenuTemplate}
+          />
+        )}
         <ResponsiveRaisedButton
           primary
           onClick={onShareClick}

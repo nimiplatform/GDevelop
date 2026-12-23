@@ -1,7 +1,7 @@
 // @flow
 import * as React from 'react';
 import { isWebGL2Supported } from '../Utils/WebGL';
-import { hostedAssetRoot } from '../Utils/EditorAssetPath';
+import { canConnectToGame } from '../Utils/EditorAssetPath';
 
 export type InGameEditorUnavailabilityReason =
   | 'isolated-preview'
@@ -21,7 +21,7 @@ export const setInGameEditorRendererCreationFailed = (failed: boolean) => {
 };
 
 const getUnavailabilityReason = (): InGameEditorUnavailabilityReason | null => {
-  if (hostedAssetRoot) return 'isolated-preview';
+  if (!canConnectToGame) return 'isolated-preview';
   if (!isWebGL2Supported()) return 'webgl2-not-supported';
   if (hasInGameEditorRendererCreationFailed) return 'renderer-creation-failed';
   return null;

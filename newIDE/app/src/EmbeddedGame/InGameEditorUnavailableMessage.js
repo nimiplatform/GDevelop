@@ -1,5 +1,8 @@
 // @flow
 import { Trans } from '@lingui/macro';
+import { I18n } from '@lingui/react';
+import { selectMessageByLocale } from '../Utils/i18n/MessageByLocale';
+import { isInstalledNimiApp } from '../Utils/EditorAssetPath';
 import * as React from 'react';
 import Divider from '@material-ui/core/Divider';
 import PlaceholderMessage from '../UI/PlaceholderMessage';
@@ -51,7 +54,16 @@ export const InGameEditorUnavailableMessage = ({
         </Line>
         <Divider />
         <AlertMessage kind="warning">
-          {reason === 'isolated-preview' ? (
+          {isInstalledNimiApp ? (
+            <I18n>
+              {({ i18n }) =>
+                selectMessageByLocale(i18n, {
+                  en: 'Switch to the 2D editor to keep working here. For live 3D editing, open the project in the standalone GDevelop desktop app.',
+                  zh: '请切换到 2D 编辑器继续创作。如需实时编辑 3D 场景，请在独立的 GDevelop 桌面版中打开项目。',
+                })
+              }
+            </I18n>
+          ) : reason === 'isolated-preview' ? (
             <Trans>
               Web previews run separately from the editor. Switch to the 2D
               editor and use Preview to play your scene, or open the project

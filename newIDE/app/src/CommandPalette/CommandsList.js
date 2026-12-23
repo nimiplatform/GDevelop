@@ -2,7 +2,7 @@
 import { t } from '@lingui/macro';
 import { type MessageDescriptor } from '../Utils/i18n/MessageDescriptor.flow';
 import Window from '../Utils/Window';
-import { hostedAssetRoot } from '../Utils/EditorAssetPath';
+import { hostedAssetRoot, isInstalledNimiApp } from '../Utils/EditorAssetPath';
 
 export type CommandName =
   | 'QUIT_APP'
@@ -150,7 +150,10 @@ const commandsList: { [CommandName]: CommandMetadata } = {
     area: 'GENERAL',
     displayText: t`Open My Profile`,
   },
-  LAUNCH_NEW_PREVIEW: { area: 'PROJECT', displayText: t`Launch new preview` },
+  LAUNCH_NEW_PREVIEW: {
+    area: 'PROJECT',
+    displayText: isInstalledNimiApp ? t`Web preview…` : t`Launch new preview`,
+  },
   LAUNCH_DEBUG_PREVIEW: {
     area: 'PROJECT',
     displayText: hostedAssetRoot

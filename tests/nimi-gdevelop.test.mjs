@@ -1326,6 +1326,31 @@ describe('Nimi PC storage contract (not-found, JSON normalization, asset offload
   });
 });
 
+describe('GDevelop preview availability by entry point', () => {
+  it.each([
+    ['nimi-app://io.github.nimiplatform.gdevelop/index.html', '.', true, false],
+    ['https://gdevelop.nimi.xyz/', '/_releases/5.6.292', false, false],
+    ['http://127.0.0.1:4423/', '.', false, true],
+    ['file:///GDevelop/index.html', '.', false, true],
+    ['https://io.github.nimiplatform.gdevelop/', '.', false, true],
+    ['nimi-app://io.github.nimiplatform.other/index.html', '.', false, true],
+  ])('uses the matching editor and asset path at %s', async (url, base, installed, live) => {
+    vi.resetModules();
+    vi.stubGlobal('window', { location: new URL(url) });
+    vi.stubEnv('PUBLIC_URL', base);
+    try {
+      const { isInstalledNimiApp, canConnectToGame, editorAssetPath } =
+        await import('../newIDE/app/src/Utils/EditorAssetPath.js');
+      expect(isInstalledNimiApp).toBe(installed);
+      expect(canConnectToGame).toBe(live);
+      expect(editorAssetPath('./libGD.js')).toBe(base + '/libGD.js');
+    } finally {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+    }
+  });
+});
+
 describe('Self-contained local GDJS preview runtime (Blob FS & extension code writer)', () => {
   const runtimeRoot = 'https://gdevelop.nimi.xyz/_releases/5.6.290/GDJS/Runtime/';
 

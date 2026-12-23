@@ -8,6 +8,8 @@ import SearchBar from '../UI/SearchBar';
 import { Column, Line, Spacer } from '../UI/Grid';
 import ScrollView from '../UI/ScrollView';
 import Window from '../Utils/Window';
+import { isInstalledNimiApp } from '../Utils/EditorAssetPath';
+import { selectMessageByLocale } from '../Utils/i18n/MessageByLocale';
 import {
   sendAssetOpened,
   sendAssetPackInformationOpened,
@@ -913,10 +915,17 @@ export const AssetStore: React.ComponentType<{
                 storeError ? (
                   <PlaceholderError onRetry={fetchAssetsAndGameTemplates}>
                     <AlertMessage kind="error">
-                      <Trans>
-                        An error occurred when fetching the store content.
-                        Please try again later.
-                      </Trans>
+                      {isInstalledNimiApp ? (
+                        selectMessageByLocale(i18n, {
+                          en: 'The GDevelop online store could not load. To use built-in objects, choose Add object → New object from scratch in your scene.',
+                          zh: 'GDevelop 在线商店加载失败。要使用内置对象，请在场景中选择“添加对象”→“从零开始创建新对象”。',
+                        })
+                      ) : (
+                        <Trans>
+                          An error occurred when fetching the store content.
+                          Please try again later.
+                        </Trans>
+                      )}
                     </AlertMessage>
                   </PlaceholderError>
                 ) : publicAssetPacks &&

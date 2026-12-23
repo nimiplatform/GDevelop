@@ -32,7 +32,7 @@ import {
 } from '../../Utils/Language';
 import { type GamesDashboardOrderBy } from '../../GameDashboard/GamesList';
 import { isWebGL2Supported } from '../../Utils/WebGL';
-import { hostedAssetRoot } from '../../Utils/EditorAssetPath';
+import { canConnectToGame } from '../../Utils/EditorAssetPath';
 import {
   CHECK_APP_UPDATES_TIMEOUT,
   PERIODIC_APP_UPDATES_TIMEOUT,
@@ -854,7 +854,7 @@ export default class PreferencesProvider extends React.Component<Props, State> {
   _getUseRealTime2DEditor(): boolean {
     // Real-time editing needs a debugger connection to the running game.
     return (
-      !hostedAssetRoot &&
+      canConnectToGame &&
       !this.state.values.useLegacy2DEditor &&
       isWebGL2Supported()
     );

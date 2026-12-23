@@ -8,10 +8,10 @@ carriers:
 locales:
   en:
     display_name: GDevelop
-    summary: Start a 2D game in the browser. Choose scene objects, set up actions in a visual event sheet and preview your project in a separate window.
+    summary: Build 2D scenes and visual events in Nimi Home or the browser. Run game previews in the web editor.
   zh:
     display_name: GDevelop 游戏引擎
-    summary: 在浏览器中制作二维游戏。选择场景对象，用可视化事件表设置动作，再打开独立窗口预览项目。
+    summary: 在 Nimi Home 或浏览器中搭建二维场景，用可视化事件表设置动作。游戏预览在网页版中运行。
 surface_tone: auto
 access_mode: guest-preview
 public_slug: gdevelop
@@ -77,14 +77,14 @@ metadata:
         highlights:
           - id: actions-tip
             title: Build rules visually
-            description: Pick a scene action and set its parameters in the event editor. Preview the result in a separate window.
+            description: Pick a scene action and set its parameters in the event editor. On the web, preview the result in a separate window.
             showcase_id: actions
       zh:
         tagline: 搭建二维场景，设定游戏里的动作
         highlights:
           - id: actions-tip
             title: 用事件表组织游戏规则
-            description: 在事件编辑器中选择场景动作、填写参数，再在独立窗口中预览效果。
+            description: 在事件编辑器中选择场景动作、填写参数。使用网页版时，可以在独立窗口中预览效果。
             showcase_id: actions
     media:
       capsule_wide:
