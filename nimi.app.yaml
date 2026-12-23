@@ -8,10 +8,10 @@ carriers:
 locales:
   en:
     display_name: GDevelop
-    summary: Open-source no-code 2D/3D game and interactive story studio with visual scenes, event sheets, AI Game Designer, sprite & SFX generation, and Nimi PC project storage.
+    summary: Start a 2D game in the browser. Choose scene objects, set up actions in a visual event sheet and preview your project in a separate window.
   zh:
     display_name: GDevelop 游戏引擎
-    summary: 开源无代码 2D/3D 游戏与互动故事创作引擎，支持可视化场景与事件表编排、AI 游戏架构师、精灵与音效生成及 Nimi PC 项目存储。
+    summary: 在浏览器中制作二维游戏。选择场景对象，用可视化事件表设置动作，再打开独立窗口预览项目。
 surface_tone: auto
 access_mode: guest-preview
 public_slug: gdevelop
@@ -58,6 +58,77 @@ local_development:
     command: pnpm run dev:web
     local_port: 4423
 metadata:
+  storefront:
+    schema_version: 2
+    default_locale: en
+    primary_genre: creative-studio
+    secondary_genres:
+      - ai-games
+    tag_ids:
+      - creativity
+      - editing
+      - learning
+    brand:
+      accent_color: "#623DE1"
+      surface_tone: dark
+    locales:
+      en:
+        tagline: Build a 2D scene and decide how it behaves
+        highlights:
+          - id: actions-tip
+            title: Build rules visually
+            description: Pick a scene action and set its parameters in the event editor. Preview the result in a separate window.
+            showcase_id: actions
+      zh:
+        tagline: 搭建二维场景，设定游戏里的动作
+        highlights:
+          - id: actions-tip
+            title: 用事件表组织游戏规则
+            description: 在事件编辑器中选择场景动作、填写参数，再在独立窗口中预览效果。
+            showcase_id: actions
+    media:
+      capsule_wide:
+        default: assets/storefront/wide.png
+        alt:
+          en: GDevelop with a pixel landscape, golden collectibles and a flag against a setting sun
+          zh: GDevelop 标志和像素风景，落日前有金色收集物和一面旗帜
+      hero_banner:
+        default: assets/storefront/wide.png
+        alt:
+          en: GDevelop with a pixel landscape, golden collectibles and a flag against a setting sun
+          zh: GDevelop 标志和像素风景，落日前有金色收集物和一面旗帜
+        focal_point:
+          x: 0.5
+          y: 0.5
+      showcase:
+        - id: objects
+          kind: poster
+          target_carrier: hosted-web
+          is_fictional_sample: true
+          default: assets/storefront/objects.png
+          title:
+            en: Choose a scene object
+            zh: 选择场景对象
+          caption:
+            en: Open Add object and choose New object from scratch to explore built-in object types, including sprites, tile maps and text.
+            zh: 点击添加对象，再选从零创建，查看精灵、瓦片地图和文字等内置对象类型。
+          alt:
+            en: New object dialog for a sample project showing built-in sprite, tile map and text options
+            zh: 示例项目的新建对象窗口，列出精灵、瓦片地图和文本等选项
+        - id: actions
+          kind: poster
+          target_carrier: hosted-web
+          is_fictional_sample: true
+          default: assets/storefront/actions.png
+          title:
+            en: Set a background color
+            zh: 设置场景背景色
+          caption:
+            en: Add an event, select a scene action and enter a color. Confirm to place the new action on the event sheet.
+            zh: 在事件表中添加事件，选择场景动作并输入颜色。确认后，这个动作就会出现在事件表中。
+          alt:
+            en: Sample game event editor with Background color selected and a blue RGB value entered
+            zh: 示例游戏的事件编辑器选中背景色动作，右侧填入蓝色的 RGB 值
   release_notes: NIMI_RELEASE_NOTES.md
   icon: assets/icon.png
   homepage_url: https://github.com/nimiplatform/GDevelop
