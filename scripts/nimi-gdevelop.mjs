@@ -34,7 +34,6 @@ const require = createRequire(import.meta.url);
 // Non-essential build entries excluded from Nimi packaged renderer bundles
 // so Desktop managed-web stays comfortably under 64 MiB unpacked and 10,000 entries.
 const EXCLUDED_BUILD_PREFIXES = [
-  'CppPlatform',
   'GDevelop-editor-thumbnail.png',
   'screenshot-wide-1.png',
   'screenshot-wide-2.png',
@@ -287,7 +286,7 @@ function copyFilteredDir(srcRoot, destRoot, predicate = shouldIncludeBuildPath, 
         walk(srcPath, relPosix);
       } else if (entry.isFile()) {
         // The IDE resolves image libraries and editor HTML relative to the page.
-        const atRoot = relPosix.endsWith('.html') || /^(res|JsPlatform)\//.test(relPosix);
+        const atRoot = relPosix.endsWith('.html') || /^(res|JsPlatform|CppPlatform)\//.test(relPosix);
         const destPath = path.join(destRoot, atRoot ? '' : releaseDir, relPosix);
         mkdirSync(path.dirname(destPath), { recursive: true });
         if (releaseDir && relPosix.startsWith('external/') && relPosix.endsWith('.html')) {
