@@ -19,4 +19,4 @@ The online asset store and cloud builds depend on GDevelop services. If the stor
 
 ## Help and source
 
-[Get help](https://github.com/nimiplatform/GDevelop/issues) · [Nimi adaptation](https://github.com/nimiplatform/GDevelop) · [Upstream project](https://github.com/4ian/GDevelop)
+[Get help](https://github.com/nimiplatform/nimi/issues) · [Nimi adaptation](https://github.com/nimiplatform/GDevelop) · [Upstream project](https://github.com/4ian/GDevelop)

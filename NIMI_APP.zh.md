@@ -19,4 +19,4 @@
 
 ## 帮助与源码
 
-[反馈问题](https://github.com/nimiplatform/GDevelop/issues) · [Nimi 适配源码](https://github.com/nimiplatform/GDevelop) · [上游项目](https://github.com/4ian/GDevelop)
+[反馈问题](https://github.com/nimiplatform/nimi/issues) · [Nimi 适配源码](https://github.com/nimiplatform/GDevelop) · [上游项目](https://github.com/4ian/GDevelop)
